@@ -2,8 +2,9 @@
  * ColorMill v2 — deep links (pure TS, tested).
  *
  * A mill start is everything needed to restart a simulation from a URL:
- * the pigment chunks to set down (`?drops=`, src/drops.ts), the batch size,
- * the quality preset and any mill parameter that differs from its default.
+ * the pigment chunks to set down (`?drops=`, src/drops.ts), the batch size
+ * and quality preset when they were chosen on purpose, and any mill parameter
+ * that differs from its default.
  * The same query keys work on the simulator (`index.html?…`) and on the
  * colour mixer (`mixer.html?mix=…&…`, which forwards them to the mill), and
  * only values that differ from the defaults are written, so most links stay
@@ -52,8 +53,8 @@ export interface MillStart {
   /** caps lifted (?experimental=1) */
   experimental: boolean;
   drops: Drop[];
-  /** bank volume multiplier; 1 is the default */
-  batch: number;
+  /** bank volume multiplier, only when chosen on purpose (the preset's own batch otherwise) */
+  batch?: number;
   /** only when pinned on purpose (auto-select otherwise) */
   preset?: QualityPreset;
   /** only the parameters that differ from DEFAULT_PARAMS */
@@ -107,10 +108,16 @@ export function isDefaultParam(key: keyof MillParams, v: number): boolean {
   return Math.abs(v - DEFAULT_PARAMS[key]) < 0.5 * PARAM_LIMITS[key].step;
 }
 
-/** Clamp a batch multiplier to the accepted range; anything unusable is the default 1. */
+/** Clamp a batch multiplier to the accepted range; anything unusable is 1. */
 export function clampBatch(v: number): number {
   if (!Number.isFinite(v) || v <= 0) return 1;
   return Math.min(Math.max(v, BATCH_LIMITS.min), BATCH_LIMITS.max);
+}
+
+/** `?batch=`: the multiplier, clamped; undefined when absent or unusable (the preset's own batch then). */
+export function parseBatch(raw: string | null | undefined): number | undefined {
+  const v = parseFloat(raw ?? '');
+  return Number.isFinite(v) && v > 0 ? clampBatch(v) : undefined;
 }
 
 /**
@@ -139,7 +146,7 @@ export function parseMillStart(search: string | URLSearchParams): MillStart {
   return {
     experimental,
     drops: parseDrops(q.get('drops')),
-    batch: clampBatch(parseFloat(q.get('batch') ?? '')),
+    batch: parseBatch(q.get('batch')),
     preset: isPreset(preset) ? preset : undefined,
     params: parseMillParams(q, experimental),
     roll: parseRollStyle(q),
@@ -165,7 +172,8 @@ function fmtNum(v: number): string {
 /**
  * The query string (no '?') for a start: the experimental flag, drops, then
  * batch, preset and the non-default parameters, each only when it says
- * something. Built by hand: ',', '@', ':' and '.' are legal in a query and
+ * something. A batch is written whenever the start has one, 1 included: the
+ * page's own default is its preset's batch, not 1. Built by hand: ',', '@', ':' and '.' are legal in a query and
  * read better than escapes. Parameters are capped unless the start is
  * experimental, so a link never carries a value the page it opens would
  * refuse.
@@ -177,7 +185,7 @@ export function formatMillQuery(start: Partial<MillStart>, extra: readonly (read
   if (experimental) parts.push('experimental=1');
   const drops = start.drops && start.drops.length ? formatDrops(start.drops) : '';
   if (drops) parts.push(`drops=${drops}`);
-  if (start.batch !== undefined && Math.abs(start.batch - 1) > 1e-9) parts.push(`batch=${fmtNum(clampBatch(start.batch))}`);
+  if (start.batch !== undefined) parts.push(`batch=${fmtNum(clampBatch(start.batch))}`);
   if (start.preset) parts.push(`preset=${start.preset}`);
   if (start.roll === 'long') parts.push('roll=long');
   const stamp = parseStampText(start.stamp);

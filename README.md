@@ -234,9 +234,11 @@ sheet the grid carries, so a finer preset has a narrower nip: a thinner sheet
 that forms sooner and spreads a chunk's pigment over more of the roll. It
 follows the preset until you set it (slider, `←` / `→`, or `?gap=`).
 
-The default batch is about 1.2 L of putty; the batch-size control (0.5×–3×,
-or `?batch=1.5`) rebuilds the bank with more or less material and scales the
-particle count with it. The HUD reports the material on the mill in litres and
+A 1× batch is about 1.2 L of putty. Each preset starts with its own batch (1×
+at low, 0.65× at medium, 0.5× at high and ultra) until you choose one: the
+batch-size control (0.5×–3×, or `?batch=1.5`, accepted from 0.25 to 4) rebuilds
+the bank with more or less material and scales the particle count with it. A
+start link carries the batch only when it was chosen. The HUD reports the material on the mill in litres and
 kg, so conservation is visible.
 
 The app picks `medium` on non-discrete adapters (`low` on mobile user agents)

@@ -51,7 +51,9 @@ jobs:
           ls -R dist | head -50
 
   e2e:
-    runs-on: ubuntu-latest
+    # pinned: the Playwright this repository uses (package.json) has no Chromium build for the release
+    # ubuntu-latest now points at; move both together
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false

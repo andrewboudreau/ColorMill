@@ -1156,8 +1156,10 @@ fn fsMain(@builtin(position) fragCoord: vec4f) -> @location(0) vec4f {
     }
     if (csum > 1e-5 && und > 1e-4) {
       // an agglomerate at the surface: opaque, in the pigment's masstone
-      let g = (p - n * (SURFACE_DEPTH * hF) - FB.origin.xyz) / FB.origin.w;   // in colour cells; texel i is centred on i
-      let gb = vec3i(floor(g));
+      // in colour cells. A speck is stored in the cell that holds it (texel c spans c .. c+1), so
+      // the two cells an axis that can reach g are the ones round g - 0.5
+      let g = (p - n * (SURFACE_DEPTH * hF) - FB.origin.xyz) / FB.origin.w;
+      let gb = vec3i(floor(g - vec3f(0.5)));
       let gmax = vec3i(U.fine.xyz) - vec3i(1);
       var speck = 0.0;
       for (var k = 0; k < 8; k++) {
@@ -1166,7 +1168,7 @@ fn fsMain(@builtin(position) fragCoord: vec4f) -> @location(0) vec4f {
         let code = i32(textureLoad(finC, c, 0).w + 0.5);
         if (code < 512) { continue; }
         let e = vec3f(vec3i((code >> 6) & 7, (code >> 3) & 7, code & 7));
-        let centre = vec3f(c) - vec3f(0.5) + (e + vec3f(0.5)) / 8.0;
+        let centre = vec3f(c) + (e + vec3f(0.5)) / 8.0;
         let rad = AGGLO_SPECK_RADIUS * f32(code >> 9) / 3.0;
         speck = max(speck, 1.0 - smoothstep(0.7 * rad, rad, length(g - centre)));
       }

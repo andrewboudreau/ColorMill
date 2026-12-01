@@ -286,12 +286,23 @@ export default async function run() {
       const d = await window.__solver.density();
       let sum = 0, max = 0, bad = 0;
       for (const v of d) { if (!Number.isFinite(v)) bad++; else { sum += v; max = Math.max(max, v); } }
-      return { sum, max, bad, len: d.length };
+      // where the volume puts the material, read as the renderer and the grid kernel read it
+      // (texel i at world i * h), against where the particles are
+      const g = window.__solver.sim.dims, s = await window.__solver.snapshot();
+      const off = [0, 0, 0];
+      for (let k = 0; k < g.nz; k++) for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
+        const v = d[(k * g.ny + j) * g.nx + i];
+        if (!(v > 0)) continue;
+        off[0] -= v * i / sum; off[1] -= v * j / sum; off[2] -= v * k / sum;
+      }
+      for (let p = 0; p < s.count; p++) for (let c = 0; c < 3; c++) off[c] += s.positions[3 * p + c] / (g.h * s.count);
+      return { sum, max, bad, len: d.length, off };
     });
     console.log(`  density volume: ${dens.len} voxels, sum*8 = ${(dens.sum * 8).toFixed(0)} (particles ${init.count}), max ${dens.max.toFixed(2)}`);
     assert(dens.bad === 0, 'density volume has no NaN/Inf');
     assert(Math.abs(dens.sum * 8 - init.count) < 0.02 * init.count, 'density volume integrates to the particle count');
     assert(dens.max > 0.5, 'packed cells reach density ~1');
+    assert(dens.off.every((v) => Math.abs(v) < 0.05), `the density volume is where the particles are (centroids ${dens.off.map((v) => v.toFixed(3)).join(', ')} cells apart)`);
 
     // --- late surface injection: after the bank has slumped/drained, a tap over the
     // nip must still land on material (the GPU probes the column for the surface) ---

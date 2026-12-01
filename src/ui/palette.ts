@@ -29,8 +29,6 @@ export class Palette {
   readonly el: HTMLElement;
   readonly customInput: HTMLInputElement;
   private readonly pauseButton: HTMLButtonElement;
-  private readonly foldButton: HTMLButtonElement;
-  private readonly flopButton: HTMLButtonElement;
   private readonly stampInput: HTMLInputElement;
   private readonly swatches = new Map<string, HTMLButtonElement>();
   private readonly slotButtons: HTMLButtonElement[] = [];
@@ -145,8 +143,8 @@ export class Palette {
 
     const actions = document.createElement('div');
     actions.className = 'cm-actions';
-    this.foldButton = this.button(actions, 'Cut & roll', 'F', () => this.cb.onCutFold());
-    this.flopButton = this.button(actions, 'Cut & fold', 'C', () => this.cb.onCutFlop());
+    this.button(actions, 'Cut & roll', 'F', () => this.cb.onCutFold());
+    this.button(actions, 'Cut & fold', 'C', () => this.cb.onCutFlop());
     // stamp a picture: the file picker sits behind a plain button
     this.stampInput = document.createElement('input');
     this.stampInput.type = 'file';
@@ -234,11 +232,6 @@ export class Palette {
     this.pauseButton.textContent = paused ? 'Play' : 'Pause';
     this.pauseButton.setAttribute('aria-pressed', String(paused));
     this.pauseButton.title = `${paused ? 'Play' : 'Pause'} (Space)`;
-  }
-
-  setFoldBusy(busy: boolean): void {
-    this.foldButton.disabled = busy;
-    this.flopButton.disabled = busy;
   }
 
   /** Pigment keys in on-screen order (for the 1–8 shortcuts). */

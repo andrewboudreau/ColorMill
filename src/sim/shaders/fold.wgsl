@@ -123,8 +123,6 @@ fn depthSlice(dr : f32) -> f32 { return f32(NS) * sqrt(max(dr, 0.0) / DMAX); }
 fn binWidth() -> f32 { return arcTotal() / f32(NB); }
 
 fn isFlop() -> bool { return P.fold.x > 1.5; }
-/** Which end the cut starts from (0: the x = 0 end, 1: the x = L end): modes 2 / 3. */
-fn flopSide() -> u32 { return u32(round(P.fold.x)) & 1u; }
 /** How deep off the roll the sheet reaches (what the hand may take; the bank is deeper). */
 fn sheetDepth() -> f32 { return 2.5 * P.fold2.z + P.hdt.x; }
 /** Arc of sheet the hand takes at the cut. */
@@ -289,18 +287,6 @@ fn windPos(p0 : vec3<f32>, sRel : f32, t : f32) -> vec3<f32> {
   if (t < tDep) { return ride; }
   let tau = clamp((t - tDep) / WIND_HOP, 0.0, 1.0);
   return mix(ride, onCoil, tau * tau * (3.0 - 2.0 * tau));
-}
-
-fn loadMatF(p : u32) -> mat3x3<f32> {
-  let b = p * MAT_STRIDE;
-  // F is floats 9 to 17 of the particle's 28: r0 = (a8, f0, f1, f2), r1 = (f3 .. f6), r2 = (f7, f8, c0, c1)
-  let r0 = mats[b + 2u];
-  let r1 = mats[b + 3u];
-  let r2 = mats[b + 4u];
-  return mat3x3<f32>(
-    vec3<f32>(r0.y, r1.x, r1.w),
-    vec3<f32>(r0.z, r1.y, r2.x),
-    vec3<f32>(r0.w, r1.z, r2.y));
 }
 
 @compute @workgroup_size(128)

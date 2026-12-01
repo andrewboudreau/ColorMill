@@ -23,8 +23,6 @@ export interface RenderFrameInfo {
   readonly rollerAngleBack: number;
   /** side guides: the open width where the plates stand now (SimStats.guideOpen); params.guideWidth when absent */
   readonly guideOpen?: number;
-  /** seconds since start, for subtle animation */
-  readonly timeSeconds: number;
 }
 
 /** How the colour at a hit is taken (design §8): 'depth' (default) integrates a few cells into

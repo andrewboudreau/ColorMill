@@ -278,7 +278,8 @@ a mill.
 **Status: a working 3D MLS-MPM solver is now the live engine** in
 `src/sim/mpm3d_sim.{c,h}`, rendered as a voxel grid via raylib's 3D camera in
 `main.c`. The earlier 2D solver (`mpm_sim.c`) and the original Eulerian grid
-(`material_sim.c`) are retired from the build but kept for reference. It follows
+(`material_sim.c`) were retired from the build and later removed from the
+tree; they are in the repository's history. It follows
 the `mpm88` lineage (Hu et al. 2018) with APIC transfers (Jiang et al. 2015):
 
 - **Particles carry state** — position, velocity, APIC affine matrix `C`,

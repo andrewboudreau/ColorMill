@@ -135,8 +135,6 @@ export function rollSeconds(omega: number, long = false): number {
 }
 /** The roll phase at the default roll speed (≈ 2.5 s). */
 export const FOLD_ROLL_SECONDS = rollSeconds(DEFAULT_PARAMS.omega);
-/** The design's original lowering speed (sim units / s along the log axis); FOLD_DURATION is the move's length at it. */
-export const FOLD_FEED_SPEED = 0.15;
 export const FOLD_TILT = 0.42;                // log axis tilt from vertical toward the viewer (rad)
 /** The long single roll (rollStyle 'long') leans further so its full length clears the ceiling: 0.85 rad
  * puts the top of a 1.5 roll at about 2.1 and its far end 1.9 toward the viewer. */
@@ -153,8 +151,6 @@ export function foldDuration(logFeed: number, omega: number = DEFAULT_PARAMS.ome
   if (!(logFeed > 0)) return roll + 0.02;
   return roll + ((long ? 1 : 0.5) * GEOMETRY.length + 0.6) / logFeed + 0.3;
 }
-/** Script length of the lowered-in move at FOLD_FEED_SPEED (≈ 10.5 s). */
-export const FOLD_DURATION = foldDuration(FOLD_FEED_SPEED);
 /** Cut & fold (fold.wgsl, design §6b): the sheet is cut across at the crown and the operator's hand takes
  * the cut edge (a band HAND_CELLS deep along the arc, the full width); only that band is scripted. One
  * pass is lift, pull, drop: the band is lifted off the crown over HAND_LIFT_SECONDS while its speed back
@@ -227,12 +223,6 @@ export function dispatchSize(groups: number, maxPerDim: number): [number, number
   if (groups <= maxPerDim) return [groups, 1];
   const y = Math.ceil(groups / maxPerDim);
   return [Math.ceil(groups / y), y];
-}
-
-/** Smoothstep progress s(t) and ds/dt for the fold script (design §6). */
-export function foldProfile(t: number, T: number): { s: number; dsdt: number } {
-  const tau = Math.min(Math.max(t / T, 0), 1);
-  return { s: tau * tau * (3 - 2 * tau), dsdt: (6 * tau * (1 - tau)) / T };
 }
 
 /** IEEE half -> float (for reading the rgba16float volume back). */
@@ -757,11 +747,11 @@ export class GpuMpm implements GpuMpmSim {
     f.set([pVol, pMass, pMass / (pVol * MATERIAL_DENSITY), p.dispersion], o + 24);
     if (this.foldMode === 1) f.set([foldActive ? 1 : 0, foldT, this.foldRollSeconds, this.foldFeed], o + 28);
     else f.set([foldActive ? this.foldMode : 0, foldT, this.hand.lift, 0], o + 28);
-    // fold: the live bank top is reduced on the GPU (fold.wgsl); fold2.x is only the fallback
+    // fold: the roll length, the gap as the rolls stand and the nip's z (the pile top the log is stood on
+    // is reduced on the GPU, g2p.wgsl; fold2.x is unused)
     const yMax = GEOMETRY.domain[1] - 3 * h;
-    const bankTopFallback = Math.min(bankTopY(this.batch, this.config.params), yMax);
     const gap = front.axisZ - back.axisZ - 2 * GEOMETRY.radius;
-    f.set([bankTopFallback, GEOMETRY.length, gap, GEOMETRY.nipZ], o + 32);
+    f.set([0, GEOMETRY.length, gap, GEOMETRY.nipZ], o + 32);
     // front-roll tack band: the adhesion layer is as thick as the sheet the nip
     // produces (the gap) plus one cell of stencil slack, so the whole sheet
     // rides the roll instead of only its innermost layer (design §3.3).

@@ -6,7 +6,7 @@
 /*
  * 3D MLS-MPM material simulation for ColorMill.
  *
- * The 3D extension of mpm_sim: particles carry position, velocity, a 3x3 APIC
+ * The 3D extension of the earlier 2D solver: particles carry position, velocity, a 3x3 APIC
  * affine matrix, a volume ratio, and red/blue pigment. A background voxel grid
  * is scratch, rebuilt every substep (P2G -> grid solve -> G2P -> advect) with a
  * 3x3x3 quadratic B-spline stencil. The two rollers are counter-rotating

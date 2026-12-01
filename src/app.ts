@@ -30,7 +30,6 @@ import type { DebugApi, GpuMpmSim, Latent, ParticleSnapshot, SimStats, StampImag
 import { mixingMetrics, pigmentInventory, type MixingMetrics, type PigmentInventory } from './sim/metrics';
 import { Hud } from './ui/hud';
 import { installKeyboard } from './ui/keys';
-import { installOrbitControls, type OrbitControls } from './ui/orbit';
 import { Overlay } from './ui/overlay';
 import { Palette } from './ui/palette';
 import { Panel } from './ui/panel';
@@ -40,12 +39,8 @@ export interface BootOptions {
   root: HTMLElement;
   makeSim: (device: GPUDevice, config: MillConfig) => GpuMpmSim;
   makeRenderer: (ctx: GpuContext, canvas: HTMLCanvasElement) => Renderer;
-  /**
-   * Optional pointer-controls factory (e.g. `attachCameraControls` from
-   * src/render/camera.ts). Must return a detach function. Defaults to the
-   * built-in src/ui/orbit.ts controls.
-   */
-  attachCameraControls?: (canvas: HTMLCanvasElement, camera: CameraState, onChange: () => void) => () => void;
+  /** Pointer-controls factory (`attachCameraControls` from src/render/camera.ts). Returns a detach function. */
+  attachCameraControls: (canvas: HTMLCanvasElement, camera: CameraState, onChange: () => void) => () => void;
 }
 
 export interface AppHandle {
@@ -190,7 +185,6 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
   const dropLog: Drop[] = [];
   let sim: GpuMpmSim | undefined;
   let renderer: Renderer | undefined;
-  let orbit: OrbitControls | undefined;
   let detachControls: (() => void) | undefined;
   let destroyed = false;
   let ready = false;
@@ -198,7 +192,6 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
   let rebuilding = false;
   let rafId = 0;
   let lastFrameTime = 0;
-  let startTime = performance.now();
   let reportedGpuErrors = 0;
   const frameTimes: number[] = [];
   let frameTimeSum = 0;
@@ -561,7 +554,7 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
   const runFrame = (frameDt: number, forceStep = false, render = true): void => {
     if (destroyed || !sim || !renderer) return;
     if (render) { try { renderer.resize(); } catch (e) { reportError('resize failed', e); } }
-    if (autoOrbit && !(orbit?.active ?? false)) renderer.camera.yaw += frameDt * AUTO_ORBIT_RATE;
+    if (autoOrbit) renderer.camera.yaw += frameDt * AUTO_ORBIT_RATE;
 
     let encoder = device.createCommandEncoder({ label: 'colormill frame' });
     const wasPaused = sim.paused;
@@ -590,8 +583,7 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
         params: sim.params,
         rollerAngleFront: st.rollerAngleFront,
         rollerAngleBack: st.rollerAngleBack,
-        guideOpen: st.guideOpen,
-        timeSeconds: (performance.now() - startTime) / 1000
+        guideOpen: st.guideOpen
       });
       if (drew === false && !stepped) return;
     } catch (e) {
@@ -765,11 +757,7 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
   const stopAutoOrbit = (): void => {
     if (autoOrbit) { autoOrbit = false; panel.setAutoOrbit(false); }
   };
-  if (opts.attachCameraControls) {
-    detachControls = opts.attachCameraControls(canvas, renderer.camera, stopAutoOrbit);
-  } else {
-    orbit = installOrbitControls(canvas, renderer.camera, () => renderer?.resetCamera(), { onInteract: stopAutoOrbit });
-  }
+  detachControls = opts.attachCameraControls(canvas, renderer.camera, stopAutoOrbit);
   panel.setParams(sim.params);
   palette.setPaused(sim.paused);
 
@@ -826,8 +814,7 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
         params: (sim as GpuMpmSim).params,
         rollerAngleFront: st.rollerAngleFront,
         rollerAngleBack: st.rollerAngleBack,
-        guideOpen: st.guideOpen,
-        timeSeconds: (performance.now() - startTime) / 1000
+        guideOpen: st.guideOpen
       });
     },
     get ready(): boolean { return ready; }
@@ -836,7 +823,6 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
 
   // --- first frame, then go -----------------------------------------------------------
   overlay.setProgress('First frame…');
-  startTime = performance.now();
   try {
     runFrame(1 / 60);
     await device.queue.onSubmittedWorkDone();
@@ -875,7 +861,6 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
       rafId = 0;
       document.removeEventListener('visibilitychange', onVisibility);
       removeKeys();
-      orbit?.destroy();
       detachControls?.();
       if (window.__colormill === api) delete window.__colormill;
       try { renderer?.destroy(); } catch (e) { console.error(e); }

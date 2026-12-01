@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DOUBLE_SECONDS, FOLD_DURATION, FOLD_FEED_SPEED, FOLD_ROLL_SECONDS, HAND_GAP_SECONDS, HAND_LIFT_SECONDS, HAND_PULL, LIFT_SECONDS, WHITE_LATENT, handBack, handPull, handTimes, WIND_HOP_SECONDS, WIND_MAX_SECONDS, dispatchSize, foldDuration, foldProfile, halfToFloat, rollSeconds, windArc, windSeconds, windSpeed } from '../src/sim/mpm';
+import { DOUBLE_SECONDS, FOLD_ROLL_SECONDS, HAND_GAP_SECONDS, HAND_LIFT_SECONDS, HAND_PULL, LIFT_SECONDS, WHITE_LATENT, handBack, handPull, handTimes, WIND_HOP_SECONDS, WIND_MAX_SECONDS, dispatchSize, foldDuration, halfToFloat, rollSeconds, windArc, windSeconds, windSpeed } from '../src/sim/mpm';
 import { DEFAULT_PARAMS, GEOMETRY, PARAM_LIMITS } from '../src/config/mill';
 
 describe('solver helpers', () => {
@@ -10,20 +10,6 @@ describe('solver helpers', () => {
     expect(x).toBeLessThanOrEqual(65535);
     expect(x * y).toBeGreaterThanOrEqual(200000);
     expect(x * y - 200000).toBeLessThan(x);
-  });
-
-  it('fold profile is a smoothstep with zero end velocities', () => {
-    expect(foldProfile(0, FOLD_DURATION)).toEqual({ s: 0, dsdt: 0 });
-    expect(foldProfile(FOLD_DURATION, FOLD_DURATION).s).toBeCloseTo(1, 9);
-    expect(foldProfile(2 * FOLD_DURATION, FOLD_DURATION)).toEqual({ s: 1, dsdt: 0 });
-    const mid = foldProfile(FOLD_DURATION / 2, FOLD_DURATION);
-    expect(mid.s).toBeCloseTo(0.5, 9);
-    expect(mid.dsdt).toBeCloseTo(1.5 / FOLD_DURATION, 9);
-    // derivative check by finite difference
-    const t = 0.3;
-    const eps = 1e-5;
-    const fd = (foldProfile(t + eps, FOLD_DURATION).s - foldProfile(t - eps, FOLD_DURATION).s) / (2 * eps);
-    expect(foldProfile(t, FOLD_DURATION).dsdt).toBeCloseTo(fd, 5);
   });
 
   it('decodes IEEE half floats', () => {
@@ -46,8 +32,8 @@ describe('foldDuration', () => {
     expect(PARAM_LIMITS.logFeed.min).toBe(0);
     expect(foldDuration(0)).toBeCloseTo(FOLD_ROLL_SECONDS + 0.02, 9);
     expect(foldDuration(-1)).toBe(foldDuration(0));
-    expect(foldDuration(FOLD_FEED_SPEED)).toBe(FOLD_DURATION);
-    expect(FOLD_DURATION).toBeGreaterThan(FOLD_ROLL_SECONDS + 5);
+    // lowered in at the design's original 0.15 units / s the move takes several seconds more than the roll
+    expect(foldDuration(0.15)).toBeGreaterThan(FOLD_ROLL_SECONDS + 5);
     // a faster feed is a shorter move, never shorter than the drop
     expect(foldDuration(0.6)).toBeLessThan(foldDuration(0.3));
     expect(foldDuration(0.6)).toBeGreaterThan(foldDuration(0));

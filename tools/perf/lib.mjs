@@ -42,7 +42,7 @@ export function installProfiler() {
   };
   const info = () => {
     const st = api.sim.stats;
-    return { params: api.sim.params, rollerAngleFront: st.rollerAngleFront, rollerAngleBack: st.rollerAngleBack, timeSeconds: performance.now() / 1000 };
+    return { params: api.sim.params, rollerAngleFront: st.rollerAngleFront, rollerAngleBack: st.rollerAngleBack };
   };
   /**
    * Encode one frame. mode 'split': one pass per kernel dispatch; 'whole': one pass for the sim (as shipped);

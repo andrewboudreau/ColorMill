@@ -557,8 +557,7 @@ body {
   background: #1e293b;
 }
 
-.cm-btn:active,
-.cm-btn.is-flash {
+.cm-btn:active {
   transform: scale(0.96);
 }
 

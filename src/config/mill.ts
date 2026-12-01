@@ -398,11 +398,6 @@ function gridDimsFor(cellsPerUnit: number): GridDims {
   return { h, nx, ny, nz, nodeCount: nx * ny * nz };
 }
 
-/** Linear node index for node (i, j, k). */
-export function nodeIndex(d: GridDims, i: number, j: number, k: number): number {
-  return (k * d.ny + j) * d.nx + i;
-}
-
 /**
  * Height of the top surface of the mill at depth z: the roller surface under
  * z, or the nip floor (axisY) inside the gap. Used for seeding the bank.

@@ -18,7 +18,7 @@
 struct Uniforms {
   camOrigin: vec4f,   // xyz = eye, w = tan(fovY/2)
   camRight: vec4f,    // xyz = screen right, w = aspect
-  camUp: vec4f,       // xyz = screen up, w = time (s)
+  camUp: vec4f,       // xyz = screen up
   camForward: vec4f,  // xyz = view dir, w = h (cell size)
   dims: vec4f,        // node counts (nx, ny, nz), w = iso threshold
   domain: vec4f,      // domain size xyz, w = roller length
@@ -783,7 +783,7 @@ fn shadePutty(p: vec3f, n: vec3f, v: vec3f, albedo: vec3f, ao: f32, thickness: f
   col += tint * through * trans * graze * 0.55 * ao;
 
   // gloss: a dielectric skin (F0 = 0.04) mirroring the studio, the rolls and the bench
-  let sr = max(PUTTY_ROUGH, mix(PUTTY_ROUGH, 0.5, rough));
+  let sr = PUTTY_ROUGH;
   let f = fresnel(nv, vec3f(0.04), sr).x * PUTTY_GLOSS;
   let r = reflect(-v, n);
   var out: PuttyShade;

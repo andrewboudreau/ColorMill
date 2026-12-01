@@ -1067,7 +1067,7 @@ roll axis. Modelled as a scripted kinematic move:
    and the rolls take it from there, so it goes in as one body. Lowering it
    in (below) released it a thin slice at a time, and the nip spread and tore
    each slice before the rest arrived. **Lower in** (`logFeed` > 0, the
-   design's original move at `FOLD_FEED_SPEED` = 0.15): the held log
+   design's original move at 0.15 units / s): the held log
    descends along `−a` at that speed; a particle that reaches the release plane is released:
    flag cleared, `C = 0`, `F = I`, `v` = feed velocity, P2G affine rebuilt.
    The release plane is one cell above the **live pile** the nip is eating:

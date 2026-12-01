@@ -96,7 +96,7 @@ struct Stencil {
 };
 
 fn stencilAt(x : vec3<f32>) -> Stencil {
-  let gx = x * P.hdt.y - 0.5;
+  let gx = x * P.hdt.y;
   let cell = vec3<i32>(floor(gx));
   let f = gx - vec3<f32>(cell);
   let nmax = vec3<i32>(P.grid.xyz) - vec3<i32>(1);

@@ -40,11 +40,11 @@ struct FineRange {
 };
 
 /// The colour raster's range over the world box lo..hi at cell hF: a particle at x rasters to
-/// lattice nodes floor(x / hF - 0.5) and the next, so two nodes before lo and two after hi leave an
+/// lattice nodes floor(x / hF) and the next, so one node before lo and two after hi leave an
 /// empty texel at each end (what a clamped lookup outside the range reads), within the domain.
 fn fineRange(lo : vec3<f32>, hi : vec3<f32>, hF : f32) -> FineRange {
   var r : FineRange;
-  r.origin = max(vec3<i32>(floor(lo / hF)) - vec3<i32>(2), vec3<i32>(0));
+  r.origin = max(vec3<i32>(floor(lo / hF)) - vec3<i32>(1), vec3<i32>(0));
   let last = min(vec3<i32>(floor(hi / hF)) + vec3<i32>(2), vec3<i32>(ceil(P.domain.xyz / hF)));
   r.size = last - r.origin + vec3<i32>(1);
   return r;
@@ -131,7 +131,7 @@ fn frame_() {
   let top = vec3<i32>(P.grid.xyz) - vec3<i32>(1);
   let mn = loadCells(BOX_LAST);
   let mx = loadCells(BOX_LAST + 3u);
-  // a particle in cell c rasters to nodes c-1 .. c+1
+  // a particle in cell c rasters to nodes c and c+1
   let lo = max(mn - vec3<i32>(1 + BOX_SLACK), vec3<i32>(0));
   let hi = min(mx + vec3<i32>(1 + BOX_SLACK), top);
   let plo = loadCells(BOX_PREV);

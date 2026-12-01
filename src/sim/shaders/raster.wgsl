@@ -51,7 +51,7 @@ fn scatterAt(p : u32, x : vec3<f32>, scale : f32, ink : f32, invh : f32, origin 
   var z : array<f32, 7>;
   for (var c = 0u; c < 7u; c++) { z[c] = lat[7u * p + c]; }
 
-  let gx = x * invh - 0.5;                  // node-centred trilinear
+  let gx = x * invh;                        // trilinear over nodes at i * h (what the renderer and the grid read)
   let cell = vec3<i32>(floor(gx));
   let f = gx - vec3<f32>(cell);
   let base = cell - origin;
@@ -115,7 +115,7 @@ fn scatterSpeck(p : u32, x : vec3<f32>, invh : f32, origin : vec3<i32>, dims : v
 fn main(@builtin(global_invocation_id) gid : vec3<u32>, @builtin(num_workgroups) nwg : vec3<u32>) {
   let p = particleIndex(gid, nwg);
   if (p >= P.grid.w) { return; }
-  let gx = pos[p].xyz * P.hdt.y - 0.5;
+  let gx = pos[p].xyz * P.hdt.y;
   let cell = vec3<i32>(floor(gx));
   let f = gx - vec3<f32>(cell);
   let nmax = vec3<i32>(P.grid.xyz) - vec3<i32>(1);

@@ -25,7 +25,7 @@ describe('parseMillParams', () => {
 describe('formatMillQuery / millLink', () => {
   it('writes nothing for an all-default start', () => {
     expect(formatMillQuery({})).toBe('');
-    expect(formatMillQuery({ drops: [], batch: 1, params: { ...DEFAULT_PARAMS } })).toBe('');
+    expect(formatMillQuery({ drops: [], params: { ...DEFAULT_PARAMS } })).toBe('');
     expect(millLink({})).toBe('index.html');
   });
 
@@ -51,12 +51,22 @@ describe('formatMillQuery / millLink', () => {
     };
     const back = parseMillStart(`?${formatMillQuery(start)}`);
     expect(back).toEqual(start);
-    expect(parseMillStart('')).toEqual({ experimental: false, drops: [], batch: 1, preset: undefined, params: {}, roll: 'double' });
+    expect(parseMillStart('')).toEqual({ experimental: false, drops: [], batch: undefined, preset: undefined, params: {}, roll: 'double' });
     expect(parseMillStart('roll=long').roll).toBe('long');
     expect(parseMillStart('roll=short').roll).toBe('double');
     expect(formatMillQuery({ roll: 'long' })).toBe('roll=long');
     expect(formatMillQuery({ roll: 'double' })).toBe('');
     expect(parseMillStart('?preset=insane&batch=x').preset).toBeUndefined();
+  });
+
+  it('writes a batch whenever one was chosen, 1 included (the page defaults to its preset\'s batch)', () => {
+    expect(formatMillQuery({ batch: 1 })).toBe('batch=1');
+    expect(formatMillQuery({ batch: 0.5, preset: 'high' })).toBe('batch=0.5&preset=high');
+    expect(parseMillStart('batch=1').batch).toBe(1);
+    expect(parseMillStart('batch=9').batch).toBe(4);
+    expect(parseMillStart('batch=x').batch).toBeUndefined();
+    expect(parseMillStart('batch=0').batch).toBeUndefined();
+    expect(parseMillStart('preset=high').batch).toBeUndefined();
   });
 
   it('carries a stamped line of text and its ink', () => {

@@ -18,10 +18,10 @@ import './styles.css';
 import { BASE_LATENT, PIGMENTS, findPigment, loadMixbox, rgbToLatentAsync } from './color/pigments';
 import { parseDrops, type Drop } from './drops';
 import { nipDiagnostics } from './sim/diagnostics';
-import { clampParam, formatMillQuery, isDefaultParam, parseExperimental, parseInk, parseMillParams, parseRollStyle } from './config/link';
+import { clampParam, formatMillQuery, isDefaultParam, parseBatch, parseExperimental, parseInk, parseMillParams, parseRollStyle } from './config/link';
 import { fitStamp, parseStampText, rgbaToStamp, stampDims } from './stamp';
 import {
-  BATCH_LIMITS, DEFAULT_AGGLOMERATE, DEFAULT_CHUNK_SIZE, DEFAULT_MATERIAL, DEFAULT_PARAMS, DROP_SLOTS, GEOMETRY, PARAM_LIMITS, PIGMENT_CHUNK_SIZES, QUALITY_PRESETS, SILICONE_KG_PER_LITRE, dropSlotX, guideOpen, estimateParticleCount, gridDims, materialLitres, soundSpeed,
+  DEFAULT_AGGLOMERATE, DEFAULT_CHUNK_SIZE, DEFAULT_MATERIAL, DEFAULT_PARAMS, DROP_SLOTS, GEOMETRY, PARAM_LIMITS, PIGMENT_CHUNK_SIZES, QUALITY_PRESETS, SILICONE_KG_PER_LITRE, dropSlotX, guideOpen, estimateParticleCount, gridDims, materialLitres, soundSpeed,
   type AgglomerateConstants, type MaterialConstants, type MillConfig, type MillParams, type QualityPreset
 } from './config/mill';
 import { WebGpuUnavailableError, createGpuContext, type GpuCapabilities, type GpuContext } from './gpu/device';
@@ -145,11 +145,9 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
   const chosen = choosePreset(ctx.caps, search);
   let preset: QualityPreset = chosen.preset;
   // batch size multiplier (?batch=1.5); scales the seeded bank
-  const batchQuery = parseFloat(query.get('batch') ?? '');
-  let batchPinned = Number.isFinite(batchQuery) && batchQuery > 0;
-  let batch = batchPinned
-    ? Math.min(Math.max(batchQuery, BATCH_LIMITS.min), BATCH_LIMITS.max)
-    : QUALITY_PRESETS[preset].batch;
+  const batchQuery = parseBatch(query.get('batch'));
+  let batchPinned = batchQuery !== undefined;
+  let batch = batchQuery ?? QUALITY_PRESETS[preset].batch;
   /** the batch a preset is rebuilt with: the operator's own if they chose one, else the preset's */
   const batchFor = (p: QualityPreset): number => batchPinned ? batch : QUALITY_PRESETS[p].batch;
   let autoOrbit = query.get('orbit') === '1';
@@ -160,7 +158,9 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
   let slowSince = 0;
   const scaleQuery = Number.parseFloat(query.get('scale') ?? '');
   let renderScale = Number.isFinite(scaleQuery) ? Math.min(1, Math.max(0.5, scaleQuery)) : 1;
-  let adaptiveResolution = !Number.isFinite(scaleQuery);
+  /** the render scale was chosen (URL or drawer); left alone it follows the frame rate */
+  let scalePinned = Number.isFinite(scaleQuery);
+  let adaptiveResolution = !scalePinned;
   // Automated browsers (Playwright) on software WebGPU cannot present to the
   // canvas; render offscreen there and let the debug API read pixels back.
   const offscreen = navigator.webdriver || query.get('offscreen') === '1';
@@ -230,6 +230,7 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
     onQuality: (p) => { adaptive = false; presetPinned = true; void rebuildSim(p, batchFor(p)); },
     onRenderScale: (scale) => {
       adaptiveResolution = false;
+      scalePinned = true;
       renderScale = scale;
       if (renderer) renderer.renderScale = scale;
     },
@@ -332,16 +333,17 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
 
   /** index.html URL that reproduces this session's start: the drop log, plus batch/preset when set. */
   const startLink = (): string => {
-    // drops, batch, preset (when pinned), the stamped text and every mill parameter that differs from its default
-    // The gap is written only when it was set on purpose: left alone it is the preset's, which the link's
-    // reader gets for its own preset. A gap pinned to the value formatMillQuery takes for the default is passed
+    // drops, the batch, preset and render scale (each when pinned), the stamped text and every mill parameter
+    // that differs from its default.
+    // The batch, the gap and the render scale are written only when they were set on purpose: left alone
+    // they are the preset's (or follow the frame rate), which the link's reader gets for its own preset. A gap pinned to the value formatMillQuery takes for the default is passed
     // beside the parameters so it is not dropped.
     const live = sim ? sim.params : initialParams;
     const pinnedDefault = gapPinned && isDefaultParam('gap', live.gap);
-    const settings = formatMillQuery({ experimental, drops: dropLog, batch, preset: presetPinned ? preset : undefined,
+    const settings = formatMillQuery({ experimental, drops: dropLog, batch: batchPinned ? batch : undefined, preset: presetPinned ? preset : undefined,
       params: gapPinned ? live : { ...live, gap: DEFAULT_PARAMS.gap }, roll: longRoll ? 'long' : 'double',
       stamp: stampedText, ink: stampedInk }, pinnedDefault ? [['gap', String(live.gap)]] : []);
-    const q = settings + (renderScale !== 1 ? `${settings ? '&' : ''}scale=${renderScale}` : '');
+    const q = settings + (scalePinned ? `${settings ? '&' : ''}scale=${renderScale}` : '');
     return `${location.origin}${location.pathname}${q ? `?${q}` : ''}`;
   };
 

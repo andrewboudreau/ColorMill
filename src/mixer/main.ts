@@ -28,7 +28,7 @@ interface MixerApi {
   /** mill settings forwarded to the simulator (only non-defaults reach the link) */
   setMill(key: keyof MillParams, value: number): void;
   setMillPreset(preset: QualityPreset | undefined): void;
-  setMillBatch(batch: number): void;
+  setMillBatch(batch: number | undefined): void;
   /** experimental mode: slider caps lifted, values accepted as written */
   setMillExperimental(on: boolean): void;
   millQuery(): string;
@@ -67,7 +67,8 @@ function boot(): void {
   const start = parseMillStart(window.location.search);
   const mill: MillParams = { ...DEFAULT_PARAMS, ...start.params };
   let millPreset: QualityPreset | undefined = start.preset;
-  let millBatch = start.batch;
+  /** the batch, when chosen; undefined is the preset's own */
+  let millBatch: number | undefined = start.batch;
   let millExperimental = start.experimental;
   const millQuery = (): string => formatMillQuery({ experimental: millExperimental, batch: millBatch, preset: millPreset, params: mill });
   let lastResult: MixResult = mixRecipe([]);
@@ -240,13 +241,16 @@ function boot(): void {
   selectRow('Quality', presetSel);
   const batchSel = el('select', 'mx-adv-select');
   batchSel.name = 'batch';
-  const batchChoices = BATCH_CHOICES.includes(millBatch) ? BATCH_CHOICES : [...BATCH_CHOICES, millBatch].sort((a, b) => a - b);
+  const batchChoices = millBatch === undefined || BATCH_CHOICES.includes(millBatch) ? BATCH_CHOICES : [...BATCH_CHOICES, millBatch].sort((a, b) => a - b);
+  const batchAuto = el('option', undefined, 'Auto (by quality)');
+  batchAuto.value = '';
+  batchSel.appendChild(batchAuto);
   for (const b of batchChoices) {
     const o = el('option', undefined, `${b}×`);
     o.value = String(b);
     batchSel.appendChild(o);
   }
-  batchSel.addEventListener('change', () => setMillBatch(parseFloat(batchSel.value)));
+  batchSel.addEventListener('change', () => setMillBatch(batchSel.value ? parseFloat(batchSel.value) : undefined));
   selectRow('Batch', batchSel);
   const millRows = new Map<keyof MillParams, { range: HTMLInputElement; value: HTMLElement }>();
   for (const key of LINK_PARAM_KEYS) {
@@ -342,7 +346,7 @@ function boot(): void {
     }
     // mill settings rows
     presetSel.value = millPreset ?? '';
-    batchSel.value = String(millBatch);
+    batchSel.value = millBatch === undefined ? '' : String(millBatch);
     xbox.checked = millExperimental;
     for (const [key, ui] of millRows) {
       ui.range.max = String(Math.max(paramMax(key, millExperimental), mill[key]));
@@ -350,7 +354,7 @@ function boot(): void {
       ui.value.textContent = PARAM_LABELS[key].format(mill[key]);
       ui.range.parentElement?.classList.toggle('is-changed', !isDefaultParam(key, mill[key]));
     }
-    const changed = LINK_PARAM_KEYS.filter((k) => !isDefaultParam(k, mill[k])).length + (millPreset ? 1 : 0) + (millBatch !== 1 ? 1 : 0) + (millExperimental ? 1 : 0);
+    const changed = LINK_PARAM_KEYS.filter((k) => !isDefaultParam(k, mill[k])).length + (millPreset ? 1 : 0) + (millBatch !== undefined ? 1 : 0) + (millExperimental ? 1 : 0);
     advState.textContent = changed ? `${changed} changed` : 'defaults';
     adv.classList.toggle('is-changed', changed > 0);
     // the recipe reads as written in the URL: ':' and ',' are fine in a query string;
@@ -388,8 +392,8 @@ function boot(): void {
     render();
   }
 
-  function setMillBatch(batch: number): void {
-    millBatch = Number.isFinite(batch) && batch > 0 ? batch : 1;
+  function setMillBatch(batch: number | undefined): void {
+    millBatch = batch !== undefined && Number.isFinite(batch) && batch > 0 ? batch : undefined;
     render();
   }
 

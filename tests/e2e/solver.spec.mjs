@@ -15,7 +15,7 @@
  *                              <= 6, >= 20 distinct z cells) and be released cleanly
  */
 import { assert, withBrowser } from './lib.mjs';
-import { DEFAULT_PARAMS, GEOMETRY, QUALITY_PRESETS, gridDims, rollerPoses } from '../../src/config/mill.ts';
+import { DEFAULT_PARAMS, GEOMETRY, GUIDE_SPEED, QUALITY_PRESETS, gridDims, guideSpan, rollerPoses } from '../../src/config/mill.ts';
 
 // Mixbox endpoint latents (src/sim/mixbox.c)
 const BLUE = [0.86413725, 0.00441961, 0.02987264, 0.10157050, -0.05379499, -0.01226009, 0.00350272];
@@ -167,7 +167,7 @@ export default async function run() {
 
     const snap1 = await page.evaluate(async () => {
       const s = await window.__solver.snapshot();
-      return { count: s.count, positions: Array.from(s.positions), velocities: Array.from(s.velocities), latents: Array.from(s.latents), deformation: Array.from(s.deformation), flags: Array.from(s.flags), streaks: Array.from(s.streaks) };
+      return { count: s.count, positions: Array.from(s.positions), velocities: Array.from(s.velocities), latents: Array.from(s.latents), deformation: Array.from(s.deformation), flags: Array.from(s.flags), laminae: Array.from(s.laminae) };
     });
     const a1 = analyse(snap1, dims);
     console.log(`  after run: ${JSON.stringify({ ...a1, minDf: +a1.minDf.toFixed(4), minDb: +a1.minDb.toFixed(4) })}`);
@@ -249,36 +249,36 @@ export default async function run() {
     console.log(`  green particles: ${greenAll} (in the front sheet: ${greenSheet}); blue-ish ${blueish}, yellow-ish ${yellowish}`);
     assert(greenSheet > 0, `some particles in the sheet decode to green (${greenSheet})`);
 
-    // --- colour streaks: in the sheet on the front roller the streak vectors are long and run around the roll ---
+    // --- laminae: in the sheet on the front roller they are thinned, and lie in the sheet (their normal through it) ---
     {
-      const lens = [];
+      const thin = [];
       let sumAxial = 0, sumRadial = 0;
       for (let p = 0; p < snap1.count; p++) {
         const y = snap1.positions[3 * p + 1], zz = snap1.positions[3 * p + 2];
         const dy = y - front.axisY, dz = zz - front.axisZ;
         const df = Math.hypot(dy, dz);
         if (!(y < GEOMETRY.axisY && df < GEOMETRY.radius + 4 * dims.h)) continue;
-        const sx = snap1.streaks[4 * p], sy = snap1.streaks[4 * p + 1], sz = snap1.streaks[4 * p + 2];
-        const dn = Math.hypot(sx, sy, sz);
-        const len = snap1.streaks[4 * p + 3];
-        if (!(len > 0) || !(dn > 0)) continue;
-        lens.push(len);
-        sumAxial += Math.abs(sx) / dn;
-        sumRadial += df > 1e-9 ? Math.abs((sy * dy + sz * dz) / df) / dn : 0;
+        const nx = snap1.laminae[4 * p], ny = snap1.laminae[4 * p + 1], nz = snap1.laminae[4 * p + 2];
+        const dn = Math.hypot(nx, ny, nz);
+        const q = snap1.laminae[4 * p + 3];
+        assert(Number.isFinite(q) && Math.abs(dn - 1) < 1e-3, `lamina state of particle ${p} is a unit normal and a finite q (${dn}, ${q})`);
+        thin.push(Math.exp(-q));
+        sumAxial += Math.abs(nx);
+        sumRadial += df > 1e-9 ? Math.abs((ny * dy + nz * dz) / df) : 0;
       }
-      lens.sort((u, v) => u - v);
-      const allLens = [];
-      for (let p = 0; p < snap1.count; p++) allLens.push(snap1.streaks[4 * p + 3]);
-      allLens.sort((u, v) => u - v);
-      const pct = (q) => allLens[Math.min(allLens.length - 1, Math.floor(q * allLens.length))].toFixed(2);
-      console.log(`  streak length over all particles: p10 ${pct(0.1)}, p50 ${pct(0.5)}, p90 ${pct(0.9)} spacings`);
-      const medianLen = lens.length ? lens[lens.length >> 1] : 0;
-      const meanAxial = lens.length ? sumAxial / lens.length : 1;
-      const meanRadial = lens.length ? sumRadial / lens.length : 1;
-      console.log(`  streaks in the front sheet (${lens.length} particles): median length ${medianLen.toFixed(2)} spacings, mean |axial| ${meanAxial.toFixed(3)}, mean |radial| ${meanRadial.toFixed(3)}`);
-      assert(medianLen > 4, `streaks in the front sheet are long (median ${medianLen.toFixed(2)} spacings)`);
-      assert(meanAxial < 0.5, `streaks do not run along the roll axis (mean |x| fraction ${meanAxial.toFixed(3)})`);
-      assert(meanRadial < 0.5, `streaks run around the roll, not through the sheet (mean |radial| fraction ${meanRadial.toFixed(3)})`);
+      thin.sort((u, v) => u - v);
+      const all = [];
+      for (let p = 0; p < snap1.count; p++) all.push(Math.exp(-snap1.laminae[4 * p + 3]));
+      all.sort((u, v) => u - v);
+      const pct = (q) => all[Math.min(all.length - 1, Math.floor(q * all.length))].toFixed(2);
+      console.log(`  lamina thinning s0 / s over all particles: p10 ${pct(0.1)}, p50 ${pct(0.5)}, p90 ${pct(0.9)}`);
+      const medianThin = thin.length ? thin[thin.length >> 1] : 0;
+      const meanAxial = thin.length ? sumAxial / thin.length : 1;
+      const meanRadial = thin.length ? sumRadial / thin.length : 0;
+      console.log(`  laminae in the front sheet (${thin.length} particles): median s0 / s ${medianThin.toFixed(2)}, mean |n axial| ${meanAxial.toFixed(3)}, mean |n radial| ${meanRadial.toFixed(3)}`);
+      assert(medianThin > 2, `laminae in the front sheet are thinned (median s0 / s ${medianThin.toFixed(2)})`);
+      assert(meanAxial < 0.5, `laminae in the sheet are not stacked along the roll axis (mean |n x| ${meanAxial.toFixed(3)})`);
+      assert(meanRadial > 0.5, `laminae lie in the sheet, their normal through it (mean |n radial| ${meanRadial.toFixed(3)})`);
     }
 
     // --- packed render volume: density integrates to the particle mass -----
@@ -314,6 +314,7 @@ export default async function run() {
     // --- pigment chunk: new coloured material from the reserved pool -------------
     const chunk = await page.evaluate(async (red) => {
       const n0 = window.__solver.stats().particleCount;
+      window.__solver.sim.params.chunkFeed = 6; // off by default: turn the held feed on for the checks below
       const added = await window.__solver.sim.addPigmentChunk(0.4, 0.75, 0.12, red);
       await window.__solver.stepFrames(3);
       const s = await window.__solver.snapshot();
@@ -406,6 +407,51 @@ export default async function run() {
     assert(flop.meanX1 > 0.3 && flop.meanX1 < 1.2, `the first edge stays on the roll (mean x ${flop.meanX0.toFixed(3)} -> ${flop.meanX1.toFixed(3)})`);
     assert(flop.meanZ1 > 0.1 && flop.meanZ1 < 1.6 && flop.meanY1 > 0.2 && flop.meanY1 < 1.6, `the first edge, dropped, is somewhere on the mill (mean y ${flop.meanY1.toFixed(3)}, z ${flop.meanZ1.toFixed(3)})`);
     assert(aFlop.bad === 0 && aFlop.outside === 0 && aFlop.inRoller === 0 && aFlop.n === chunk.count, 'state sane after cut & fold');
+
+    // --- side guides: slid in on the running mill, the plates plough the bank inward ----------
+    // everything above ran with the plates at the ends of the rolls (the default), where they are the domain's
+    // own walls; here they come in to GUIDE_WIDTH and the bank between the rolls must end up between them
+    {
+      const GUIDE_WIDTH = 0.86;
+      const [gx0, gx1] = guideSpan(GUIDE_WIDTH);
+      const travel = gx0 / GUIDE_SPEED;
+      const guideFrames = framesFor(travel + 0.25);
+      const g = await page.evaluate(async ([width, n, x0, x1, ay, zB, zF]) => {
+        const sim = window.__solver.sim;
+        // the bank: the wedge between the rolls over the channel, clear of the sheet coming over the front roll's crown
+        const bank = (s) => {
+          let n = 0, out = 0, lo = Infinity, hi = -Infinity;
+          for (let p = 0; p < s.count; p++) {
+            const x = s.positions[3 * p], y = s.positions[3 * p + 1], z = s.positions[3 * p + 2];
+            if (!(y > ay + 0.06 && z > zB && z < zF)) continue;
+            n++;
+            if (x < x0 || x > x1) out++;
+            lo = Math.min(lo, x);
+            hi = Math.max(hi, x);
+          }
+          return { n, out, lo, hi };
+        };
+        const open0 = sim.stats.guideOpen;
+        const before = bank(await window.__solver.snapshot());
+        sim.params.guideWidth = width;
+        await window.__solver.stepFrames(n);
+        const s = await window.__solver.snapshot();
+        const after = bank(s);
+        const open1 = sim.stats.guideOpen;
+        return { open0, open1, before, after, count: s.count, positions: Array.from(s.positions), velocities: Array.from(s.velocities), latents: Array.from(s.latents), deformation: Array.from(s.deformation), flags: Array.from(s.flags), error: window.__solver.error };
+      }, [GUIDE_WIDTH, guideFrames, gx0, gx1, GEOMETRY.axisY, GEOMETRY.nipZ - 0.2, GEOMETRY.nipZ + 0.1]);
+      const aG = analyse(g, dims);
+      console.log(`  side guides ${g.open0} -> ${g.open1.toFixed(3)} in ${guideFrames} frames (plates at x = ${gx0.toFixed(3)} and ${gx1.toFixed(3)}): bank x ${g.before.lo.toFixed(3)} .. ${g.before.hi.toFixed(3)} (${g.before.out} of ${g.before.n} outside) -> ${g.after.lo.toFixed(3)} .. ${g.after.hi.toFixed(3)} (${g.after.out} of ${g.after.n} outside)`);
+      assert(!g.error, 'no WebGPU errors while the side guides slide: ' + g.error);
+      assert(g.open0 === 1, `the side guides start at the ends of the rolls (${g.open0})`);
+      assert(Math.abs(g.open1 - GUIDE_WIDTH) < 1e-6, `the side guides have reached their setting (${g.open1})`);
+      assert(g.before.out > 100, `the bank reached past where the plates now stand (${g.before.out} particles)`);
+      // (a few particles' allowance: the roll brings the sheet's edge round from outside the plates for a turn or two)
+      assert(g.after.out <= 0.002 * g.after.n, `the plates ploughed the bank in between them (${g.after.out} of ${g.after.n} particles outside)`);
+      assert(aG.bad === 0 && aG.outside === 0 && aG.inRoller === 0 && aG.n === chunk.count, `state sane after the side guides slid in (${JSON.stringify({ bad: aG.bad, outside: aG.outside, inRoller: aG.inRoller })})`);
+      // back to the ends for the moves below
+      await page.evaluate(() => { window.__solver.sim.params.guideWidth = 1; });
+    }
 
     // --- optional: cut & roll ---------------------------------------------
     if (doFold) {

@@ -21,6 +21,8 @@ export interface RenderFrameInfo {
   readonly params: MillParams;
   readonly rollerAngleFront: number;
   readonly rollerAngleBack: number;
+  /** side guides: the open width where the plates stand now (SimStats.guideOpen); params.guideWidth when absent */
+  readonly guideOpen?: number;
   /** seconds since start, for subtle animation */
   readonly timeSeconds: number;
 }
@@ -36,6 +38,12 @@ export interface Renderer {
   iso?: number;
   /** colour mode (see RenderMode) */
   mode?: RenderMode;
+  /** The rolls mirror the putty next to them (a short density march per roll pixel); default on. */
+  reflections?: boolean;
+  /** debug: 0 = the picture, 1 = the putty's surface normal as a colour, 2 = how firm that normal is */
+  debugView?: number;
+  /** debug: reach of the normal's filter in texels (default: by the grid's cell) */
+  normalReachOverride?: number;
   /** Backing-store resolution multiplier, 0.5 to 1; independent of simulation quality. */
   renderScale?: number;
   /** Swap the volumes the ray-marcher samples (called when the sim is rebuilt). */

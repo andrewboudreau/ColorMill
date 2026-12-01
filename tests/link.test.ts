@@ -84,13 +84,22 @@ describe('experimental mode', () => {
   it('lifts the upper caps in the URL but keeps the floors and the step', () => {
     const q = new URLSearchParams('experimental=1&omega=50&gap=0.4&frictionRatio=0.2&dispersion=1.2345');
     expect(parseExperimental(q)).toBe(true);
-    expect(parseMillParams(q)).toEqual({ omega: 50, gap: 0.4, frictionRatio: PARAM_LIMITS.frictionRatio.min, dispersion: 1.235 });
+    expect(parseMillParams(q)).toEqual({ omega: 50, gap: 0.4, frictionRatio: PARAM_LIMITS.frictionRatio.min, dispersion: 1.25 });
     expect(parseExperimental(new URLSearchParams('x=1'))).toBe(true);
     expect(parseExperimental(new URLSearchParams('experimental=0'))).toBe(false);
     // without the flag the same values are capped as before
     expect(parseMillParams(new URLSearchParams('omega=50&gap=0.4'))).toEqual({ omega: PARAM_LIMITS.omega.max, gap: PARAM_LIMITS.gap.max });
     expect(clampParam('omega', 50, true)).toBe(50);
     expect(clampParam('omega', -3, true)).toBe(0);
+  });
+
+  it('does not lift the side guides past the ends of the rolls', () => {
+    expect(paramMax('guideWidth', true)).toBe(1);
+    expect(clampParam('guideWidth', 3, true)).toBe(1);
+    expect(parseMillParams(new URLSearchParams('experimental=1&guideWidth=2'))).toEqual({});
+    expect(parseMillParams(new URLSearchParams('guideWidth=0.6'))).toEqual({ guideWidth: 0.6 });
+    expect(parseMillParams(new URLSearchParams('guideWidth=0.1'))).toEqual({ guideWidth: PARAM_LIMITS.guideWidth.min });
+    expect(formatMillQuery({ params: { guideWidth: 0.6 } })).toBe('guideWidth=0.6');
   });
 
   it('stretches the sliders and writes the flag first in a link', () => {

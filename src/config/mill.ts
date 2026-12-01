@@ -33,13 +33,17 @@ export interface QualitySettings {
    *  a finer grid can afford to be nearer to it, and the narrower the nip, the thinner the sheet and the wider
    *  a chunk's pigment is spread (design §7). */
   readonly gap: number;
+  /** the batch this preset starts with. The nip passes a sheet about 1.3 gaps thick at rest density, so a narrower
+   *  gap carries less of the batch round the roll and leaves more in the bank; past roughly 0.45 of the batch the
+   *  bank's back half stalls and chunks are no longer drawn in (tools/perf/bank.mjs). These keep the bank near 0.3. */
+  readonly batch: number;
 }
 
 export const QUALITY_PRESETS: Readonly<Record<QualityPreset, QualitySettings>> = {
-  low: { preset: 'low', cellsPerUnit: 32, dt: 1.6e-3, substepsPerFrame: 8, colourCellsPerUnit: 64, colourNodes: 1.82e6, gap: 0.04 },
-  medium: { preset: 'medium', cellsPerUnit: 48, dt: 1.1e-3, substepsPerFrame: 12, colourCellsPerUnit: 96, colourNodes: 3.53e6, gap: 0.028 },
-  high: { preset: 'high', cellsPerUnit: 64, dt: 8e-4, substepsPerFrame: 16, colourCellsPerUnit: 128, colourNodes: 4.69e6, gap: 0.02 },
-  ultra: { preset: 'ultra', cellsPerUnit: 72, dt: 7.1e-4, substepsPerFrame: 18, colourCellsPerUnit: 144, colourNodes: 4.69e6, gap: 0.02 }
+  low: { preset: 'low', cellsPerUnit: 32, dt: 1.6e-3, substepsPerFrame: 8, colourCellsPerUnit: 64, colourNodes: 1.82e6, gap: 0.04, batch: 1 },
+  medium: { preset: 'medium', cellsPerUnit: 48, dt: 1.1e-3, substepsPerFrame: 12, colourCellsPerUnit: 96, colourNodes: 3.53e6, gap: 0.028, batch: 0.65 },
+  high: { preset: 'high', cellsPerUnit: 64, dt: 8e-4, substepsPerFrame: 16, colourCellsPerUnit: 128, colourNodes: 4.69e6, gap: 0.02, batch: 0.5 },
+  ultra: { preset: 'ultra', cellsPerUnit: 72, dt: 7.1e-4, substepsPerFrame: 18, colourCellsPerUnit: 144, colourNodes: 4.69e6, gap: 0.02, batch: 0.5 }
 };
 
 export interface MaterialConstants {
@@ -47,10 +51,17 @@ export interface MaterialConstants {
   readonly E: number;
   /** Poisson ratio */
   readonly nu: number;
-  /** plastic compression threshold (singular values clamped to >= 1 - thetaC) */
-  readonly thetaC: number;
-  /** plastic stretch threshold (singular values clamped to <= 1 + thetaS) */
-  readonly thetaS: number;
+  /** yield stress in shear, tau_y: below it the putty is an elastic solid (the bank holds its shape) */
+  readonly yieldStress: number;
+  /** Herschel-Bulkley consistency k: flowing at shear rate g the shear stress is tau_y + k g^n */
+  readonly consistency: number;
+  /** Herschel-Bulkley index n (0 < n <= 1; below 1 the putty shear-thins) */
+  readonly flowIndex: number;
+  /** density tie: det F may not exceed (1 + this) / (density gathered from the grid, rest = 1); 0 turns it off */
+  readonly densityTolerance: number;
+  /** the elastic volume ratio J = det F saturates at these bounds (the pressure K ln J with it) */
+  readonly volumeMin: number;
+  readonly volumeMax: number;
 }
 
 /*
@@ -64,27 +75,104 @@ export interface MaterialConstants {
  */
 export const DEFAULT_MATERIAL: MaterialConstants = {
   E: 22,
-  /* nearly incompressible: at 0.35 the nip packed the putty to 1.5x rest density
-     and carried 50% more through than the gap allows; at 0.45 it still packed
-     the sheet to 1.5x once the viscoplastic drag pulled the bank in (and the
-     wrap ran short); at 0.49 (bulk modulus ~500) the sheet came out at
-     ~1.0-1.3x rest but the fed pile of a cut & roll blew up (speeds of 10-25,
-     dt at ~0.85 of the elastic CFL limit); 0.47 (bulk modulus ~80) is stable
-     through a cut & roll. */
+  /* nearly incompressible. With E = 22, nu 0.35 / 0.45 / 0.47 / 0.49 is a bulk modulus K = E / 3(1 - 2 nu) of
+     24 / 73 / 122 / 367 and a sound speed sqrt(K + 4 mu / 3) of 5.9 / 9.1 / 11.5 / 19.4, which is a Courant
+     number c dt / h of 0.30 / 0.47 / 0.59 / 0.99 on every preset (soundSpeed and courantNumber below; the
+     measured limit is in design §4, Stability). */
   nu: 0.47,
-  thetaC: 0.025,
-  /* tensile cohesion: at 0.0075 the sheet re-forming after an operator move
-     comes out lacy; 0.03 keeps it continuous but a sheet pulled off the roll by
-     its edge thins to a film and tears where it sticks; 0.05 pulls and folds as
-     putty, a thick slab (validated headlessly, cut & fold frames) */
-  thetaS: 0.05
+  /* the bank holds its shape under gravity 2 and a sheet pulled by its edge folds as a slab */
+  yieldStress: 0.58,
+  /* consistency and index: design §4 has the measurements that chose them */
+  consistency: 0.45,
+  flowIndex: 0.35,
+  /* the density tie (g2p.wgsl; design §4, Volume): 0.05 / 0.1 / 0.2 leave a sheet count of 1.06 / 1.08 / 1.11
+     at `low` and 1.35 / 1.34 / 1.43 at `high` (calendering theory: 1.2 to 1.4; 1.09 and 1.83 with it off) */
+  densityTolerance: 0.1,
+  /* with J free the cut & fold blows up 10% past the preset's time step, with [0.5, 2] the fed log of a cut &
+     roll does at `high`; [0.7, 1.4] is clean at 1.2x the step on every preset (design §4, Stability). Steady
+     milling does not reach the bounds: the sheet's J is 0.76 to 1.06 (5th to 95th percentile, `high`). */
+  volumeMin: 0.7,
+  volumeMax: 1.4
 };
 
-/** Lamé parameters derived from E and nu. */
-export function lameParameters(m: MaterialConstants): { mu: number; lambda: number } {
+/**
+ * Dispersive mixing (design §5, Agglomerates): fresh masterbatch is pigment in agglomerates, which only
+ * develop colour once shear stress over their cohesive strength has broken them down. Stresses are in the
+ * material's units (the flow curve's: yieldStress + consistency * rate^flowIndex).
+ */
+export interface AgglomerateConstants {
+  /** cohesive stress tau_e: below it agglomerates do not erode at all (0 turns the kinetics off) */
+  readonly cohesiveStress: number;
+  /** erosion: the undispersed fraction lost per unit of shear strain, per unit of excess stress tau / tau_e - 1 */
+  readonly erosionRate: number;
+  /** rupture stress tau_c (> tau_e): over it a second, faster loss sets in; 0 = no rupture */
+  readonly ruptureStress: number;
+  /** rupture: loss per unit of shear strain, per unit of tau / tau_c - 1 */
+  readonly ruptureRate: number;
+}
+
+/*
+ * The cohesive stress is set from the stress the simulation's particles flow at (tools/perf/stress.mjs; design
+ * §5 has the table). At `low`, by region, 10th / 50th / 90th / 99th percentile of the flow-curve stress:
+ *   bank, equal roll speeds     1.02 / 1.27 / 1.64 / 1.76      (friction ratio 1.6: 1.06 / 1.26 / 1.66 / 1.95)
+ *   wedge just over the nip     1.15 / 1.48 / 1.71 / 1.76      (friction ratio 1.6: 1.65 / 1.71 / 1.92 / 2.01)
+ *   nip                         0.96 / 1.12 / 1.28 / 1.40      (friction ratio 1.6: 1.68 / 1.70 / 1.71 / 1.74)
+ * 1.75 is the bank's 99th percentile at equal speeds: under it the bank and an even-speed nip do nothing, and
+ * what erodes is the layer dragged along the rolls into the wedge, which the friction ratio loads. The erosion
+ * rate is set so a batch at the default ratio is mostly developed within a minute of milling (0.84 at `low`).
+ * Both constants are this project's choice, not measured material data.
+ * Those stresses are at putty stiffness 1 (MillParams.stiffness, which multiplies the whole flow curve). The default
+ * stiffness is 1.25, so the cohesive stress is 1.25 * 1.75: the same place in the bank's distribution, and the
+ * same dispersion at the defaults as the table was measured with. The stiffness slider then moves the putty's
+ * stress against it: softer putty disperses less, stiffer more.
+ */
+export const DEFAULT_AGGLOMERATE: AgglomerateConstants = {
+  cohesiveStress: 2.19,
+  erosionRate: 1,
+  ruptureStress: 0,
+  ruptureRate: 0
+};
+
+/** The gap the agglomerate kinetics' shear rates are referred to: the `low` preset's. */
+export const AGGLOMERATE_REFERENCE_GAP = 0.04;
+
+/**
+ * The factor on a particle's shear rate before the agglomerate kinetics see it: the square root of the preset's
+ * nominal gap over the reference gap. The presets narrow the gap with the cell (1.28 cells at each), so the
+ * nip's strain rate doubles from `low` to `high` while the bank's hardly changes; that is numerics, and the same
+ * recipe should disperse alike at every preset. Dividing the gap out in full made `high` disperse at a third of
+ * `low`'s rate, not at all three times faster: the square root is the measured middle (design §5), not a
+ * derivation. The gap the user sets (MillParams.gap) is not divided out: a tighter nip does disperse more.
+ */
+export function agglomerateRateScale(quality: Pick<QualitySettings, 'gap'>): number {
+  return Math.sqrt(quality.gap / AGGLOMERATE_REFERENCE_GAP);
+}
+
+/** Lame parameters derived from E and nu. */
+export function lameParameters(m: Pick<MaterialConstants, 'E' | 'nu'>): { mu: number; lambda: number } {
   const mu = m.E / (2 * (1 + m.nu));
   const lambda = (m.E * m.nu) / ((1 + m.nu) * (1 - 2 * m.nu));
   return { mu, lambda };
+}
+
+/** Bulk modulus K = E / 3(1 - 2 nu) = lambda + 2 mu / 3: the Kirchhoff pressure is K ln J (design §4). */
+export function bulkModulus(m: Pick<MaterialConstants, 'E' | 'nu'>): number {
+  return m.E / (3 * (1 - 2 * m.nu));
+}
+
+/**
+ * Elastic (P-wave) speed at unit density, sqrt(K + 4 mu / 3) = sqrt(lambda + 2 mu). The Kirchhoff stress
+ * is linear in Hencky strain, so the stiffness the grid sees per unit of particle mass, and with it this
+ * speed, does not change with compression (design §4, Stability).
+ */
+export function soundSpeed(m: Pick<MaterialConstants, 'E' | 'nu'>): number {
+  const { mu, lambda } = lameParameters(m);
+  return Math.sqrt(lambda + 2 * mu);
+}
+
+/** (c + |v|) dt / h for a preset: the Courant number of the explicit step. */
+export function courantNumber(q: { readonly dt: number; readonly cellsPerUnit: number }, m: Pick<MaterialConstants, 'E' | 'nu'>, speed = 0): number {
+  return (soundSpeed(m) + speed) * q.dt * q.cellsPerUnit;
 }
 
 /** Live, user-adjustable mill parameters (all in sim units). */
@@ -97,7 +185,14 @@ export interface MillParams {
   gap: number;
   /** gravity, sim units / s^2 */
   gravity: number;
-  /** shear-driven dispersion rate k (see design §5) */
+  /** how stiff the putty is: multiplies its strength in flow (the yield stress and the Herschel-Bulkley consistency,
+   *  DEFAULT_MATERIAL's), not its elastic moduli, so the sound speed and with it the time step's margin are the
+   *  same at every setting. The agglomerates' cohesive stress is the pigment's and does not move with it: a
+   *  stiffer putty loads them harder and disperses them sooner. */
+  stiffness: number;
+  /** lamellar mixing: the exponent k of the exchange closure (design §5, src/sim/lamina.ts exchangeFraction). A
+   *  particle whose pigment laminae are thinned to s below the particle spacing keeps (s / spacing)^k of its
+   *  difference from its neighbours. 1 is the geometric value; 0 switches the exchange off. */
   dispersion: number;
   /** back-roller Coulomb friction coefficient */
   backFriction: number;
@@ -110,11 +205,15 @@ export interface MillParams {
   /** cut & fold: how many passes one press makes (each a cut at the crown, the edge lifted, pulled back over
    *  the mill and dropped), 1 to 3 */
   foldPasses: number;
-  /** colour streaks: the longest line a pigment particle is drawn as, in particle spacings; 0 draws particles as points */
+  /** colour threads: the longest line a pigment particle's laminae are drawn as, in particle spacings; 0 draws particles as points */
   streak: number;
   /** pigment chunks: how long a medium chunk takes to feed into the bank, in seconds (it is held and sinks in,
    *  let go where it touches material; bigger chunks take longer in proportion); 0 lets a chunk go whole */
   chunkFeed: number;
+  /** side guides: the open width between the two plates as a fraction of the roll length (1 = the plates stand
+   *  at the ends of the rolls). The plates are symmetric about the middle of the rolls and slide at GUIDE_SPEED
+   *  toward where this puts them (guideSpan, grid.wgsl). */
+  guideWidth: number;
 }
 
 export const DEFAULT_PARAMS: Readonly<MillParams> = {
@@ -122,10 +221,13 @@ export const DEFAULT_PARAMS: Readonly<MillParams> = {
   frictionRatio: 1.25,
   gap: 0.04,
   gravity: 2.0,
-  /* nearly off: colour should mill as distinct streaks that thin with folding,
-     not fade to a tint (measured: at 0.1 a black chunk is 77% grey after 3 s of
-     milling; at 0 it stays black and streaks around the roll) */
-  dispersion: 0.02,
+  /* a quarter stiffer than the flow curve design §4 chose: the owner's choice. The bank and the sheet measure the same there
+     (tools/perf/bank.mjs: `low` slows its bank from 1.5 up, `high` is unmoved to 2) */
+  stiffness: 1.25,
+  /* not tuned: 1 is what the geometry gives (a parcel one spacing wide that samples stripes s thick differs
+     from the local mean in proportion to s / spacing). It is not a rate, so it does not depend on the nip's
+     strain rates or on the preset */
+  dispersion: 1,
   backFriction: 0.4,
   tackCells: 0,
   /* drop: lowering the log in released it a thin slice at a time, and the nip spread and
@@ -133,9 +235,12 @@ export const DEFAULT_PARAMS: Readonly<MillParams> = {
   logFeed: 0,
   foldPasses: 2,
   streak: 12,
-  /* about three revolutions of the front roll at the default speed: let go whole, a chunk went round as one
-     patch a third to a half of the circumference long and stayed one for many revolutions */
-  chunkFeed: 6
+  /* off: a chunk is let go whole when it is set down. Fed over about 6 s (three revolutions of the front roll
+     at the default speed) the same pigment is laid round the roll as a thin layer; let go whole it goes round
+     as one patch a third to a half of the circumference long and stays one for many revolutions */
+  chunkFeed: 0,
+  /* the whole roll: the plates are the end guides */
+  guideWidth: 1
 };
 
 export const PARAM_LIMITS: Readonly<Record<keyof MillParams, { min: number; max: number; step: number }>> = {
@@ -143,13 +248,16 @@ export const PARAM_LIMITS: Readonly<Record<keyof MillParams, { min: number; max:
   frictionRatio: { min: 1, max: 1.6, step: 0.01 },
   gap: { min: 0.02, max: 0.1, step: 0.002 },
   gravity: { min: 0, max: 6, step: 0.1 },
-  dispersion: { min: 0, max: 0.5, step: 0.005 },
+  stiffness: { min: 0.5, max: 2, step: 0.05 },
+  dispersion: { min: 0, max: 2, step: 0.05 },
   backFriction: { min: 0, max: 1, step: 0.02 },
   tackCells: { min: 0, max: 6, step: 0.1 },
   logFeed: { min: 0, max: 0.6, step: 0.05 },
   foldPasses: { min: 1, max: 3, step: 1 },
   streak: { min: 0, max: 12, step: 1 },
-  chunkFeed: { min: 0, max: 15, step: 0.5 }
+  chunkFeed: { min: 0, max: 15, step: 0.5 },
+  /* 0.4 leaves a strip two medium chunks wide between the drop margins */
+  guideWidth: { min: 0.4, max: 1, step: 0.02 }
 };
 
 /** Fixed geometry (sim units). */
@@ -174,11 +282,46 @@ export const GEOMETRY = {
       about 1.2 L at UNIT_METRES; a gap-thick sheet around the front roll
       (2πR·gap per unit length) takes ~0.11 units³, leaving a modest bank. */
   bankVolume: 0.15,
-  /** x margin the bank keeps from the end guides at seeding */
+  /** x margin the bank keeps from the side guides at seeding */
   bankEndMargin: 0.05,
   /** particles per axis per cell at seeding (8 per cell) */
   seedPerAxis: 2
 } as const;
+
+/** How fast a side guide slides along the rolls when the operator moves it (sim units / s per plate): a sixth of
+    the roll's surface speed at the default setting, so the plate ploughs the bank in front of it and the putty
+    has time to flow (the full travel from the roll's end to the narrowest setting takes three seconds). */
+export const GUIDE_SPEED = 0.15;
+
+/** The open width between the side guides as a fraction of the roll length, from a setting: within the slider's
+    range whatever was asked for (there is no roll past its ends). */
+export function guideOpen(width: number | undefined): number {
+  const l = PARAM_LIMITS.guideWidth;
+  return width !== undefined && Number.isFinite(width) ? Math.min(Math.max(width, l.min), l.max) : 1;
+}
+
+/** x of the two side guides' inner faces for an open width (fraction of the roll length), symmetric about the
+    middle of the rolls; [0, length] at 1. */
+export function guideSpan(width?: number): [number, number] {
+  const half = 0.5 * guideOpen(width) * GEOMETRY.length;
+  return [0.5 * GEOMETRY.length - half, 0.5 * GEOMETRY.length + half];
+}
+
+/** Top of the side guides (y): a little above the settled bank of the default batch when they stand at the
+    ends, and higher the further in they are, since a batch pushed into a narrower strip stands higher (the top
+    of the default batch seeded 1 / width as deep, which is more than the bank holds once the sheet has taken its
+    share). Above this the plates do not hold the putty. */
+export function guideTopY(width?: number): number {
+  // by the hundredth of the width: the solver asks every substep while a plate slides
+  const key = Math.round(guideOpen(width) * 100);
+  let top = guideTopCache.get(key);
+  if (top === undefined) {
+    top = solveBankTop(100 / key, DEFAULT_PARAMS) + 0.15;
+    guideTopCache.set(key, top);
+  }
+  return top;
+}
+const guideTopCache = new Map<number, number>();
 
 export interface RollerPose {
   /** axis point (any point on the axis); axis direction is +x */
@@ -275,7 +418,7 @@ export function millTopSurfaceY(z: number, params: Pick<MillParams, 'gap' | 'ome
   return y;
 }
 
-type BankParams = Pick<MillParams, 'gap' | 'omega' | 'frictionRatio'>;
+type BankParams = Pick<MillParams, 'gap' | 'omega' | 'frictionRatio'> & Partial<Pick<MillParams, 'guideWidth'>>;
 
 /**
  * Volume (sim units³) of the bank slab between the mill top surface and y = top,
@@ -307,6 +450,13 @@ export function bankTopY(batch: number, params: BankParams = DEFAULT_PARAMS): nu
   const key = `${batch}:${params.gap}`;
   const cached = bankTopCache.get(key);
   if (cached !== undefined) return cached;
+  const top = solveBankTop(batch, params);
+  if (bankTopCache.size >= 32) bankTopCache.delete(bankTopCache.keys().next().value!);
+  bankTopCache.set(key, top);
+  return top;
+}
+
+function solveBankTop(batch: number, params: BankParams): number {
   const target = GEOMETRY.bankVolume * Math.max(batch, 0);
   let lo: number = GEOMETRY.axisY;
   let hi: number = GEOMETRY.domain[1];
@@ -314,10 +464,7 @@ export function bankTopY(batch: number, params: BankParams = DEFAULT_PARAMS): nu
     const mid = 0.5 * (lo + hi);
     if (bankVolumeBelow(mid, params) < target) lo = mid; else hi = mid;
   }
-  const top = 0.5 * (lo + hi);
-  if (bankTopCache.size >= 32) bankTopCache.delete(bankTopCache.keys().next().value!);
-  bankTopCache.set(key, top);
-  return top;
+  return 0.5 * (lo + hi);
 }
 
 /** Litres of putty in a batch (HUD/panel readout). */
@@ -325,15 +472,18 @@ export function batchLitres(batch: number): number {
   return GEOMETRY.bankVolume * batch * UNIT_METRES ** 3 * 1000;
 }
 
-/** Axis-aligned bounds of the initial bank (x, y, z ranges). */
+/** Axis-aligned bounds of the initial bank (x, y, z ranges): between the side guides along the roll. The batch
+    is a charge for the whole roll length (bankTopY), so a narrower strip is seeded to the same height with
+    proportionally less putty: the bank and the sheet are the same in section at any guide width. */
 export function bankBounds(params: BankParams, batch = 1): {
   x: [number, number];
   y: [number, number];
   z: [number, number];
 } {
   const top = bankTopY(batch, params);
+  const [x0, x1] = guideSpan(params.guideWidth);
   return {
-    x: [GEOMETRY.bankEndMargin, GEOMETRY.length - GEOMETRY.bankEndMargin],
+    x: [x0 + GEOMETRY.bankEndMargin, x1 - GEOMETRY.bankEndMargin],
     y: [GEOMETRY.axisY, top],
     z: [GEOMETRY.nipZ - GEOMETRY.bankHalfDepth, GEOMETRY.nipZ + GEOMETRY.bankHalfDepth]
   };
@@ -413,15 +563,17 @@ export const DEFAULT_CHUNK_SIZE = 1;
 export const DROP_SLOTS = 6;
 
 /** x of drop slot `slot` (0-based, clamped): the slots are evenly spaced
-    between margins that keep a whole chunk clear of the end guides. */
-export function dropSlotX(slot: number, slots = DROP_SLOTS): number {
+    between margins that keep a whole chunk clear of the side guides, which
+    stand `guideWidth` of the roll length apart (the ends of the rolls at 1). */
+export function dropSlotX(slot: number, slots = DROP_SLOTS, guideWidth = 1): number {
   const margin = PIGMENT_CHUNK_RADIUS + 0.05;
   const i = Math.min(slots - 1, Math.max(0, Math.round(slot)));
-  return margin + ((i + 0.5) * (GEOMETRY.length - 2 * margin)) / slots;
+  const [x0, x1] = guideSpan(guideWidth);
+  return x0 + margin + ((i + 0.5) * (x1 - x0 - 2 * margin)) / slots;
 }
 
 /** Estimated particle count for a preset (batch volume / (h^3/8)), for UI/preset selection. */
-export function estimateParticleCount(q: QualitySettings, batch = 1): number {
+export function estimateParticleCount(q: QualitySettings, batch = q.batch): number {
   const { h } = gridDims(q);
   return Math.round((GEOMETRY.bankVolume * batch) / (h * h * h / 8));
 }
@@ -434,12 +586,14 @@ export function omegaToRpm(omega: number): number {
 export interface MillConfig {
   readonly quality: QualitySettings;
   readonly material: MaterialConstants;
+  /** pigment agglomerates (DEFAULT_AGGLOMERATE when absent) */
+  readonly agglomerate?: AgglomerateConstants;
   readonly params: MillParams;
   /** batch size: volume multiplier on the seeded bank (1 = GEOMETRY.bankVolume) */
   readonly batch?: number;
 }
 
-export const BATCH_CHOICES: readonly number[] = [0.5, 0.75, 1, 1.5, 2, 3];
+export const BATCH_CHOICES: readonly number[] = [0.5, 0.65, 0.75, 1, 1.5, 2, 3];
 /** Range accepted from `?batch=` (the panel offers BATCH_CHOICES). */
 export const BATCH_LIMITS = { min: 0.25, max: 4 } as const;
 
@@ -458,6 +612,7 @@ export function defaultConfig(preset: QualityPreset = 'high'): MillConfig {
   return {
     quality: QUALITY_PRESETS[preset],
     material: DEFAULT_MATERIAL,
-    params: { ...DEFAULT_PARAMS, gap: QUALITY_PRESETS[preset].gap }
+    params: { ...DEFAULT_PARAMS, gap: QUALITY_PRESETS[preset].gap },
+    batch: QUALITY_PRESETS[preset].batch
   };
 }

@@ -81,13 +81,15 @@ the grid integrates gravity and applies the boundaries, and the particles
 gather the new velocities back and advect. A fixed number of substeps runs
 per rendered frame, so a run is deterministic whatever the frame rate.
 
-The material model is an **elastoplastic putty**: fixed-corotated elasticity
-with a deviatoric-only plastic return. Each step the shape part of the
-deformation gradient is clamped to a small yield band while the volume part is
-kept, so the pressure term keeps resisting compression and the nip cannot pack
-material beyond rest density. A short viscoplastic relaxation lets yielded
-material keep flowing under sustained shear instead of locking into a shear
-band. The bank slumps into a rolling bank, yields and flows under the nip's
+The material model is an **elasto-viscoplastic putty**: Hencky (logarithmic
+strain) elasticity with a deviatoric-only von Mises return. Each step the shape
+part of the strain is brought back toward the yield surface while the volume
+part is kept, so the pressure keeps resisting compression; beyond yield the
+stress follows a Herschel-Bulkley law, so yielded material flows as a
+shear-thinning fluid under sustained shear instead of locking into a shear
+band. The volume the pressure is computed from is tied to the density the grid
+measures, which keeps the nip from passing much more than the gap holds. The
+bank slumps into a rolling bank, yields and flows under the nip's
 shear, and does not spring back.
 
 The mill itself is a set of grid boundary conditions. The **front roll** is
@@ -175,10 +177,11 @@ lays the same three bands on the bank.
 | Drop-slot strip (bottom bar) | Pick which of the 6 spots along the roll the next tap lands on (also `[` / `]`, or `?slot=3`) |
 | Chunk-size dots (bottom bar) | Small, medium or large chunk for the next tap (also `-` / `=`, or `?chunk=s`, `m`, `l`) |
 | Tap a swatch (bottom bar) | Set a chunk of that pigment down on the bank at the chosen spot (chunks stack). It feeds in from the bottom over a few seconds |
-| **Chunk feed** slider | How long a medium chunk takes to feed in, in seconds (default 6; bigger chunks take longer in proportion). `?chunkFeed=0` drops chunks whole, as before |
+| **Chunk feed** slider | Off by default: a chunk is dropped whole. Above 0 it is held and fed in, over that many seconds for a medium chunk (bigger chunks take longer in proportion), e.g. `?chunkFeed=6` |
 | Colour picker swatch | Inject a custom colour (converted to a Mixbox latent at runtime) |
 | **Stamp picture** | Press an image file onto the bank's surface (or drop an image on the mill); `?stamp=Hello&ink=red` stamps a line of text at the start |
 | **Cut & fold** / `C` | Cut the sheet across at the crown, lift the cut edge and flop it back onto the front roll; the sheet follows and the rolls pull the fold in. One to three passes a press ("Cut & fold passes" in the drawer; ends alternate) |
+| **Side guides** slider | How wide a strip of the rolls the putty may occupy: two clear plates, symmetric about the middle, slide together (`?guideWidth=0.6`; default 1, the plates at the roll ends). Narrowed on a running mill the plates plough the bank inward; a new batch (Reset) is seeded between them |
 | **Cut & roll** / `F` | Cut everything off, roll it into a log, fold the roll in half and drop it back on the nip (or lower it in: **Log feed** slider). **Long roll** (drawer checkbox, `?roll=long`) skips the fold and stands the full-length roll up as one, leaning further to fit |
 | **Colour streaks** slider | Longest line a pigment particle is drawn as, in particle spacings (`?streak=0` turns it off; default 12). A picture setting only: the physics is unchanged |
 | **Clear pigment** | Reset every particle to clear silicone |
@@ -191,7 +194,7 @@ lays the same three bands on the bank.
 | Drag / wheel / pinch | Orbit / zoom the camera; double-tap resets to the front view |
 | Right drawer (`P`) | Roller speed (rpm), friction ratio, nip gap, dispersion, gravity, back-roll friction, batch size, quality, auto-orbit, stats |
 | `?drops=hansaYellow@3.m,phthaloBlue@5.l` | Start with those pigment chunks already dropped (pigment@slot.size; size s, m or l; a custom colour as six hex digits) |
-| `?gap=0.06&omega=2&preset=high&batch=1.5` | Start with mill settings changed: any drawer slider by its name (`omega`, `frictionRatio`, `gap`, `dispersion`, `gravity`, `backFriction`, `logFeed`, `foldPasses`, `streak`, `chunkFeed`), the quality preset and the batch size. Values are snapped to the slider's step and capped at its range. The drawer's **Copy start link** writes the session's drops plus every setting that differs from its default, so a whole setup restarts from one URL |
+| `?gap=0.06&omega=2&preset=high&batch=1.5` | Start with mill settings changed: any drawer slider by its name (`omega`, `frictionRatio`, `gap`, `dispersion`, `gravity`, `backFriction`, `logFeed`, `foldPasses`, `streak`, `chunkFeed`, `guideWidth`), the quality preset and the batch size. Values are snapped to the slider's step and capped at its range. The drawer's **Copy start link** writes the session's drops plus every setting that differs from its default, so a whole setup restarts from one URL |
 | `?colour=48` | Experiment: the colour raster's finest resolution in cells per unit (16 to 160; `?colour=32` at low is the solver grid, the look before the colour raster) |
 | `?scale=0.75` | Render at 75% resolution in each dimension. The drawer's **Render resolution** slider adjusts this from 50% to 100% without rebuilding the bank; the start link preserves it |
 | `?render=surface` | Colour mode: `depth` (default) blends a few cells into the material by mean pigment load, which gives the soft tie-dye look; `surface` draws the top-most material only, so a pigment skin reads as pigment and clear over buried pigment reads as clear, and draws pigment by coverage (how much of a fine cell's mass is pigment-carrying), so a thin lamina keeps a sharp edge instead of tinting its whole cell. The drawer's **Surface colour** toggle switches it live |

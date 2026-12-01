@@ -17,15 +17,17 @@
 import './styles.css';
 import { BASE_LATENT, PIGMENTS, findPigment, loadMixbox, rgbToLatentAsync } from './color/pigments';
 import { parseDrops, type Drop } from './drops';
+import { nipDiagnostics } from './sim/diagnostics';
 import { clampParam, formatMillQuery, isDefaultParam, parseExperimental, parseInk, parseMillParams, parseRollStyle } from './config/link';
 import { fitStamp, parseStampText, rgbaToStamp, stampDims } from './stamp';
 import {
-  BATCH_LIMITS, DEFAULT_CHUNK_SIZE, DEFAULT_MATERIAL, DEFAULT_PARAMS, DROP_SLOTS, GEOMETRY, PARAM_LIMITS, PIGMENT_CHUNK_SIZES, QUALITY_PRESETS, SILICONE_KG_PER_LITRE, dropSlotX, estimateParticleCount, gridDims, materialLitres,
-  type MaterialConstants, type MillConfig, type MillParams, type QualityPreset
+  BATCH_LIMITS, DEFAULT_AGGLOMERATE, DEFAULT_CHUNK_SIZE, DEFAULT_MATERIAL, DEFAULT_PARAMS, DROP_SLOTS, GEOMETRY, PARAM_LIMITS, PIGMENT_CHUNK_SIZES, QUALITY_PRESETS, SILICONE_KG_PER_LITRE, dropSlotX, guideOpen, estimateParticleCount, gridDims, materialLitres, soundSpeed,
+  type AgglomerateConstants, type MaterialConstants, type MillConfig, type MillParams, type QualityPreset
 } from './config/mill';
 import { WebGpuUnavailableError, createGpuContext, type GpuCapabilities, type GpuContext } from './gpu/device';
 import type { CameraState, Renderer } from './render/types';
 import type { DebugApi, GpuMpmSim, Latent, ParticleSnapshot, SimStats, StampImage } from './sim/types';
+import { mixingMetrics, pigmentInventory, type MixingMetrics, type PigmentInventory } from './sim/metrics';
 import { Hud } from './ui/hud';
 import { installKeyboard } from './ui/keys';
 import { installOrbitControls, type OrbitControls } from './ui/orbit';
@@ -144,9 +146,12 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
   let preset: QualityPreset = chosen.preset;
   // batch size multiplier (?batch=1.5); scales the seeded bank
   const batchQuery = parseFloat(query.get('batch') ?? '');
-  let batch = Number.isFinite(batchQuery) && batchQuery > 0
+  let batchPinned = Number.isFinite(batchQuery) && batchQuery > 0;
+  let batch = batchPinned
     ? Math.min(Math.max(batchQuery, BATCH_LIMITS.min), BATCH_LIMITS.max)
-    : 1;
+    : QUALITY_PRESETS[preset].batch;
+  /** the batch a preset is rebuilt with: the operator's own if they chose one, else the preset's */
+  const batchFor = (p: QualityPreset): number => batchPinned ? batch : QUALITY_PRESETS[p].batch;
   let autoOrbit = query.get('orbit') === '1';
   const startPaused = query.get('paused') === '1';
   // Unless the preset was pinned by the user or the URL, drop a level when the
@@ -222,13 +227,13 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
       if (key === 'gap') gapPinned = true;
       if (sim) sim.params[key] = value;
     },
-    onQuality: (p) => { adaptive = false; presetPinned = true; void rebuildSim(p, batch); },
+    onQuality: (p) => { adaptive = false; presetPinned = true; void rebuildSim(p, batchFor(p)); },
     onRenderScale: (scale) => {
       adaptiveResolution = false;
       renderScale = scale;
       if (renderer) renderer.renderScale = scale;
     },
-    onBatch: (b) => { void rebuildSim(preset, b); },
+    onBatch: (b) => { batchPinned = true; void rebuildSim(preset, b); },
     onAutoOrbit: (on) => { autoOrbit = on; },
     onSurfaceColour: (on) => { if (renderer) renderer.mode = on ? 'surface' : 'depth'; },
     onExperimental: (on) => {
@@ -277,7 +282,7 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
     if (!sim) return Promise.resolve(0);
     const slotIndex = clampSlot(slot, dropSlot);
     const sizeIndex = clampSize(size, chunkSize);
-    const x = dropSlotX(slotIndex);
+    const x = dropSlotX(slotIndex, DROP_SLOTS, sim.params.guideWidth);
     const radius = PIGMENT_CHUNK_SIZES[sizeIndex].radius;
     // a dollop on top of whatever material is over the nip at this x (the GPU
     // finds the surface, so chunks stack on each other and it works after the
@@ -351,7 +356,7 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
   };
   // --- stamping a picture on the bank ----------------------------------------------
   /** Stamp a raster of latents on the bank (fitted to its footprint unless `place` says where). */
-  const stampImage = (image: StampImage, place = fitStamp(image.width, image.height)): void => {
+  const stampImage = (image: StampImage, place = fitStamp(image.width, image.height, 1, sim?.params.guideWidth)): void => {
     if (!sim) return;
     sim.stampImage(image, place);
   };
@@ -475,9 +480,21 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
     },
     onCutFold: () => withSim('cutAndFold failed', (s) => s.cutAndFold()),
     onClear: () => withSim('clearPigment failed', (s) => s.clearPigment()),
-    onReset: () => withSim('reset failed', (s) => { s.reset(); dropLog.length = 0; stampedText = ''; stampedInk = undefined; hud.setError(null); }),
+    onReset: () => { resetBatch(); hud.setError(null); },
     onTogglePause: togglePause
   }, undefined, dropSlot, chunkSize);
+
+  /** Reset: a fresh batch. It is seeded between the side guides, so when they have been moved since this
+      simulator was built the simulator is rebuilt (the particle buffers are sized by the seeded batch). */
+  function resetBatch(): void {
+    if (sim && guideOpen(sim.params.guideWidth) !== sim.stats.guideSeeded) {
+      stampedText = '';
+      stampedInk = undefined;
+      void rebuildSim(preset, batch, true);
+      return;
+    }
+    withSim('reset failed', (s) => { s.reset(); dropLog.length = 0; stampedText = ''; stampedInk = undefined; });
+  }
 
   const nudge = (key: 'omega' | 'gap', dir: 1 | -1): void => {
     if (!sim) return;
@@ -488,7 +505,7 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
   };
   const removeKeys = installKeyboard(window, {
     togglePause,
-    reset: () => withSim('reset failed', (s) => { s.reset(); dropLog.length = 0; stampedText = ''; stampedInk = undefined; }),
+    reset: () => resetBatch(),
     cutFold: () => withSim('cutAndFold failed', (s) => s.cutAndFold()),
     cutFlop,
     pigment: (i) => { const key = palette.order[i]; if (key) tapPigment(key); },
@@ -571,6 +588,7 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
         params: sim.params,
         rollerAngleFront: st.rollerAngleFront,
         rollerAngleBack: st.rollerAngleBack,
+        guideOpen: st.guideOpen,
         timeSeconds: (performance.now() - startTime) / 1000
       });
       if (drew === false && !stepped) return;
@@ -630,13 +648,20 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
   document.addEventListener('visibilitychange', onVisibility);
 
   // --- build / rebuild --------------------------------------------------------------
-  // material constants can be overridden from the URL for experiments (?E=30&thetaS=0.02)
+  // material constants can be overridden from the URL for experiments (?E=30&flowIndex=0.4)
   const materialOverride: { -readonly [K in keyof MaterialConstants]: number } = { ...DEFAULT_MATERIAL };
-  for (const k of ['E', 'nu', 'thetaC', 'thetaS'] as const) {
+  for (const k of ['E', 'nu', 'yieldStress', 'consistency', 'flowIndex', 'densityTolerance', 'volumeMin', 'volumeMax'] as const) {
     const v = parseFloat(query.get(k) ?? '');
-    if (Number.isFinite(v) && v > 0) materialOverride[k] = v;
+    if (Number.isFinite(v) && v >= 0 && (v > 0 || k === 'densityTolerance')) materialOverride[k] = v;
   }
   const material: MaterialConstants = materialOverride;
+  // ... and the agglomerate kinetics (?cohesiveStress=1.4&erosionRate=0.2; erosionRate=0 turns them off)
+  const agglomerateOverride: { -readonly [K in keyof AgglomerateConstants]: number } = { ...DEFAULT_AGGLOMERATE };
+  for (const k of ['cohesiveStress', 'erosionRate', 'ruptureStress', 'ruptureRate'] as const) {
+    const v = parseFloat(query.get(k) ?? '');
+    if (Number.isFinite(v) && v >= 0) agglomerateOverride[k] = v;
+  }
+  const agglomerate: AgglomerateConstants = agglomerateOverride;
   const tackQuery = parseFloat(query.get('tack') ?? '');
   const tackCells = Number.isFinite(tackQuery) && tackQuery > 0 ? tackQuery : undefined;
   // experiment: the colour raster's resolution in cells per unit (?colour=32 puts it on the
@@ -646,13 +671,15 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
   const buildConfig = (p: QualityPreset, params: MillParams, b: number = batch): MillConfig => ({
     quality: colourCells !== undefined ? { ...QUALITY_PRESETS[p], colourCellsPerUnit: colourCells } : QUALITY_PRESETS[p],
     material,
+    agglomerate,
     params: { ...params, ...(tackCells !== undefined ? { tackCells } : {}) },
     batch: b
   });
 
-  /** Rebuild the sim at a preset and batch size (both re-seed the bank). */
-  async function rebuildSim(p: QualityPreset, b: number): Promise<void> {
-    if (!sim || !renderer || rebuilding || (p === preset && b === batch)) { panel.setQuality(preset); panel.setBatch(batch); return; }
+  /** Rebuild the sim at a preset and batch size (both re-seed the bank); `force` rebuilds at the same ones
+      (a reset after the side guides were moved). */
+  async function rebuildSim(p: QualityPreset, b: number, force = false): Promise<void> {
+    if (!sim || !renderer || rebuilding || (p === preset && b === batch && !force)) { panel.setQuality(preset); panel.setBatch(batch); return; }
     rebuilding = true;
     panel.setQualityEnabled(false);
     const old = sim;
@@ -671,6 +698,7 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
       }
       next.paused = old.paused;
       renderer.setVolumes(next.volumes);
+      renderer.reflections = p !== 'low';
       sim = next;
       preset = p;
       batch = b;
@@ -693,7 +721,7 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
       paintStats(true);
     }
   }
-  const setQuality = (p: QualityPreset): Promise<void> => rebuildSim(p, batch);
+  const setQuality = (p: QualityPreset): Promise<void> => rebuildSim(p, batchFor(p));
 
   // --- construct sim + renderer -------------------------------------------------------
   overlay.setProgress(`Building the ${preset} simulation (${chosen.reason}, ~${estimateParticleCount(QUALITY_PRESETS[preset]).toLocaleString()} particles)…`);
@@ -714,9 +742,14 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
   try {
     renderer = opts.makeRenderer(ctx, canvas);
     renderer.renderScale = renderScale;
+    renderer.reflections = preset !== 'low';   // the roll mirror's march is not worth its samples on the low preset's GPUs
     if (offscreen) renderer.setPresentation?.(false);
     const isoQuery = parseFloat(query.get('iso') ?? '');
     if (Number.isFinite(isoQuery) && isoQuery > 0.05 && isoQuery < 1) renderer.iso = isoQuery;   // debug: iso-surface threshold
+    const debugQuery = query.get('debug');   // debug: the putty's normal, or how firm it is, as a colour
+    if (debugQuery === 'normal' || debugQuery === 'firm') renderer.debugView = debugQuery === 'normal' ? 1 : 2;
+    const reachQuery = parseFloat(query.get('reach') ?? '');   // debug: reach of the normal's filter, texels
+    if (Number.isFinite(reachQuery) && reachQuery >= 0 && reachQuery <= 3) renderer.normalReachOverride = reachQuery;
     // colour mode (?render=depth|surface; the drawer's toggle changes it live)
     const renderQuery = query.get('render');
     if (renderQuery === 'depth' || renderQuery === 'surface') renderer.mode = renderQuery;
@@ -754,6 +787,24 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
     },
     snapshot(): Promise<ParticleSnapshot> { return (sim as GpuMpmSim).readParticles(); },
     stats(): SimStats { return (sim as GpuMpmSim).stats; },
+    async inventory(): Promise<PigmentInventory> { return pigmentInventory(await (sim as GpuMpmSim).readParticles()); },
+    async mixing(): Promise<MixingMetrics> {
+      return mixingMetrics(await (sim as GpuMpmSim).readParticles());
+    },
+    async nipDiagnostics(frames: number) {
+      const s = sim as GpuMpmSim;
+      const a = await s.readParticles();
+      const ca = await s.readCounters();
+      const t0 = s.stats.simTime;
+      await api.stepFrames(frames);
+      const b = await s.readParticles();
+      const cb = await s.readCounters();
+      return nipDiagnostics(a, b, {
+        dims: s.stats.grid, params: s.params, dt: s.quality.dt, seconds: s.stats.simTime - t0,
+        soundSpeed: soundSpeed(s.config.material),
+        resets: (cb.resets - ca.resets) >>> 0, pushOuts: (cb.pushOuts - ca.pushOuts) >>> 0
+      });
+    },
     tapPigment,
     setDropSlot,
     get dropSlot(): number { return dropSlot; },
@@ -773,6 +824,7 @@ export async function bootApp(opts: BootOptions): Promise<AppHandle> {
         params: (sim as GpuMpmSim).params,
         rollerAngleFront: st.rollerAngleFront,
         rollerAngleBack: st.rollerAngleBack,
+        guideOpen: st.guideOpen,
         timeSeconds: (performance.now() - startTime) / 1000
       });
     },

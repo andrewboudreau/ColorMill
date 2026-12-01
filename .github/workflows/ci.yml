@@ -64,7 +64,7 @@ jobs:
           - shard: solver
             specs: solver
           - shard: quick
-            specs: render mixer webgpu performance
+            specs: render mixer webgpu performance pigment
     name: e2e (${{ matrix.shard }})
     steps:
       - name: Checkout

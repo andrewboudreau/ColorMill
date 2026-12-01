@@ -5,6 +5,8 @@
  *   node tests/e2e/run.mjs                 # all specs
  *   node tests/e2e/run.mjs app             # specs whose file name contains "app"
  *   node tests/e2e/run.mjs render mixer    # any of several names (CI shards this way)
+ *
+ * A new spec runs in CI only once a shard in .github/workflows/ci.yml names it.
  */
 import { readdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';

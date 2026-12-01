@@ -27,14 +27,16 @@ struct Params {
   mat : vec4<f32>,
   // pVol, pMass, stressScale, the exchange closure's exponent k (disperse.wgsl)
   part : vec4<f32>,
-  // fold script: active (0/1), s, ds/dt, lift height
+  // operator move (fold.wgsl): the move (0 none, 1 cut & roll, 2 / 3 cut & fold from either end), its script
+  // time, then for cut & roll the roll phase's length (s) and the feed speed (0 = dropped whole), for cut & fold
+  // the hand's lift time (s) and 0
   fold : vec4<f32>,
-  // fold targets: fallback bankTop y (used when no bank particle was found), roller length L, x shift, nip z
+  // (unused), roller length L, the gap as the rolls stand, nip z
   fold2 : vec4<f32>,
   // tackBand, backBand, wallMargin, floorFriction
   bands : vec4<f32>,
-  // fold slab: bank half depth (z window for the live bank-top estimate), slab clearance above the bank,
-  // arc -> z scale (0.6), max y any folded particle may reach (domain.y - 3h)
+  // the log: bank half depth (z window for the live pile-top estimate), its clearance above the pile,
+  // its tilt from vertical (rad), max y any held particle may reach (domain.y - 3h)
   fold3 : vec4<f32>,
   // colour raster (design §3.5): the node counts of its box nxF, nyF, nzF; then 1 on the substeps whose G2P
   // stores C (the frame's last, g2p.wgsl), else 0
@@ -43,7 +45,8 @@ struct Params {
   // the longest colour thread in particle spacings (0 = points)
   // (the cell in use is FINE_K / 8 of this, box.wgsl)
   fineH : vec4<f32>,
-  // cut & roll, peel and wind (fold.wgsl): wind speed along the arc, T_wind, T_double, T_lift
+  // cut & roll, peel and wind (fold.wgsl): wind speed along the arc, T_wind, T_double (negative: the roll
+  // stays long), T_lift; cut & fold: the hand's speed back and how far back it pulls, 0, 0
   fold4 : vec4<f32>,
   // held pigment chunks (chunk.wgsl): feed speed (how fast a chunk sinks through its level), the node mass that
   // counts as material under it; then the nip's shear (grid.wgsl): the back roll's surface speed over the front
@@ -97,11 +100,6 @@ fn nodeIndex(i : u32, j : u32, k : u32) -> u32 {
 
 fn nodeIndexI(c : vec3<i32>) -> u32 {
   return nodeIndex(u32(c.x), u32(c.y), u32(c.z));
-}
-
-/// Node index on the colour raster's finer grid.
-fn fineIndexI(c : vec3<i32>) -> u32 {
-  return (u32(c.z) * P.fine.y + u32(c.y)) * P.fine.x + u32(c.x);
 }
 
 /// Quadratic B-spline weights for the three nodes base..base+2 (fx = x/h - base).

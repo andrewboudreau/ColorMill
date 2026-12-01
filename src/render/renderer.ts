@@ -357,7 +357,7 @@ export class RayMarchRenderer implements Renderer {
 
     set4(0, basis.origin[0], basis.origin[1], basis.origin[2], basis.tanHalfFovY);
     set4(1, basis.right[0], basis.right[1], basis.right[2], basis.aspect);
-    set4(2, basis.up[0], basis.up[1], basis.up[2], info.timeSeconds);
+    set4(2, basis.up[0], basis.up[1], basis.up[2], 0);
     set4(3, basis.forward[0], basis.forward[1], basis.forward[2], hCell);
     set4(4, vol ? vol.dims.nx : 1, vol ? vol.dims.ny : 1, vol ? vol.dims.nz : 1, this.iso);
     set4(5, GEOMETRY.domain[0], GEOMETRY.domain[1], GEOMETRY.domain[2], GEOMETRY.length);

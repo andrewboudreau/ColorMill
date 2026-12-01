@@ -284,7 +284,6 @@ async function main(): Promise<void> {
 
   let angleFront = 0;
   let angleBack = 0;
-  let time = 0;
   let lastFrameMs = 0;
   let needsRender = true;
 
@@ -302,13 +301,12 @@ async function main(): Promise<void> {
     blit = c2.getContext('2d');
   }
 
-  function frameInfo(): { params: typeof params; rollerAngleFront: number; rollerAngleBack: number; timeSeconds: number } {
+  function frameInfo(): { params: typeof params; rollerAngleFront: number; rollerAngleBack: number } {
     const { back, front } = rollerPoses(params);
     const dt = 1 / 60;
-    time += dt;
     angleFront += front.omegaX * dt;
     angleBack += back.omegaX * dt;
-    return { params, rollerAngleFront: angleFront, rollerAngleBack: angleBack, timeSeconds: time };
+    return { params, rollerAngleFront: angleFront, rollerAngleBack: angleBack };
   }
 
   function updateHud(): void {

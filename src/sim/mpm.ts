@@ -14,7 +14,7 @@
  * xyz-interleaved ParticleSnapshot layout.
  */
 import {
-  DEFAULT_AGGLOMERATE, DEFAULT_PARAMS, agglomerateRateScale, PIGMENT_CHUNK_RADIUS, PIGMENT_POOL_FRACTION,
+  DEFAULT_AGGLOMERATE, DEFAULT_PARAMS, agglomerateRateScale, PIGMENT_POOL_FRACTION,
   GEOMETRY, GUIDE_SPEED, bankTopY, bulkModulus, colourGridDims, gridDims, guideOpen, guideSpan, guideTopY, lameParameters, rollerPoses, seedBankPositions,
   type GridDims, type MillConfig, type MillParams, type QualitySettings, type RollStyle
 } from '../config/mill';
@@ -22,6 +22,7 @@ import type {
   GpuMpmSim, GpuMpmSimOptions, Latent, ParticleSnapshot, RenderVolumes, SimStats, StampImage, StampPlacement
 } from './types';
 import { STAMP_FLOATS_PER_PIXEL, STAMP_MAX_PIXELS, stampDepth } from '../stamp';
+import { CHUNK_HEADER, CHUNK_MAX, CHUNK_WORDS, ChunkSlots, chunkFeedSpeed } from './chunks';
 import commonSrc from './shaders/common.wgsl?raw';
 import clearSrc from './shaders/clear.wgsl?raw';
 import p2gSrc from './shaders/p2g.wgsl?raw';
@@ -69,10 +70,6 @@ export const MAT_C = 18;
 export const PARTICLE_WG = 128;
 export const GRID_WG = 4;
 /** The material's box buffer (box.wgsl; the word offsets mirror common.wgsl). */
-/** Held pigment chunks (chunk.wgsl): the table's header words, words a chunk, and how many it holds. */
-const CHUNK_HEADER = 4;
-const CHUNK_WORDS = 8;
-const CHUNK_MAX = 32;
 /** flags of a held chunk particle: kinematic (bit 0) and a chunk's (bit 2) */
 const CHUNK_HELD = 5;
 const BOX_WORDS = 48;
@@ -322,10 +319,8 @@ export class GpuMpm implements GpuMpmSim {
   private readonly bufBoxLast: GPUBuffer;
   /** held pigment chunks (chunk.wgsl): which particles each chunk is, the level it feeds in at and its footprint */
   private readonly bufChunks: GPUBuffer;
-  /** chunks in the table since the last reset */
-  private chunkCount = 0;
-  /** a held chunk may still be feeding in (the chunk kernels run each frame while set) */
-  private chunksHeld = false;
+  /** which of the table's slots hold a chunk that is still feeding in (the chunk kernels run each frame while any does) */
+  private readonly chunkSlots = new ChunkSlots();
   /** where the colour raster's box is this frame (box.wgsl fineOut): written by the solver as storage, read by the renderer as a uniform */
   private readonly bufFineBox: GPUBuffer;
   // stamp (stamp.wgsl): the picture's latents, the per-column surface, its uniform
@@ -773,7 +768,7 @@ export class GpuMpm implements GpuMpmSim {
     // carrying two particles' mass is the bank
     // (two particles' mass at a node is the bank under it)
     // the nip's shear (grid.wgsl): the friction ratio less one, and the reach of the profile past the roll surfaces
-    f.set([p.chunkFeed > 0 ? (2 * PIGMENT_CHUNK_RADIUS) / p.chunkFeed : 0, 2 * pMass, p.frictionRatio - 1, NIP_PROFILE_REACH], o + 56);
+    f.set([chunkFeedSpeed(p.chunkFeed), 2 * pMass, p.frictionRatio - 1, NIP_PROFILE_REACH], o + 56);
     // the putty's flow law (common.wgsl hbShear): 1 / n; the density tie and the volume bounds (g2p.wgsl)
     f.set([1 / Math.min(Math.max(mat.flowIndex, 0.05), 1), mat.densityTolerance, Math.log(mat.volumeMin) / 3, Math.log(mat.volumeMax) / 3], o + 60);
     // pigment agglomerates (lamina.wgsl): cohesive stress, erosion rate, rupture stress, rupture rate
@@ -894,19 +889,29 @@ export class GpuMpm implements GpuMpmSim {
       this.device.queue.writeBuffer(this.bufFoldInfo, 0, new Uint32Array([0]));
     }
 
+    // held chunks that had sunk their whole height by the end of the last frame are all in: their slots are
+    // free for the next chunks (an entry with no particles matches none, chunk.wgsl)
+    const finished = this.chunkSlots.reap();
+    for (const slot of finished) {
+      this.device.queue.writeBuffer(this.bufChunks, 4 * (CHUNK_HEADER + CHUNK_WORDS * slot), new Uint32Array(2));
+    }
+    if (finished.length) this.device.queue.writeBuffer(this.bufChunks, 0, new Uint32Array([this.chunkSlots.count]));
+
     const timestampWrites: GPUComputePassTimestampWrites | undefined = this.querySet
       ? { querySet: this.querySet, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 }
       : undefined;
     const pass = encoder.beginComputePass({ label: 'GpuMpm-step', timestampWrites });
-    if (this.chunksHeld) {
+    if (this.chunkSlots.any) {
       if (this.foldPending || this.params.chunkFeed <= 0) {
         // an operator move takes everything on the mill, and with the feed off there is nothing to wait for:
         // every held chunk is let go where it is
         this.dispatchParticles(pass, k.chunkDrop, frameSlot);
-        this.chunksHeld = false;
+        this.chunkSlots.clear();
       } else {
         this.dispatchOne(pass, k.chunkSettle, frameSlot);
         this.dispatchParticles(pass, k.chunkStep, frameSlot);
+        // what chunk.wgsl step_ moves every held particle by this frame
+        this.chunkSlots.advance(chunkFeedSpeed(this.params.chunkFeed) * q.dt * substeps);
       }
     }
     if (this.foldPending) {
@@ -991,8 +996,7 @@ export class GpuMpm implements GpuMpmSim {
     this.guideClosing = 0;
     this.statsData.guideOpen = this.guide;
     this.setCount(this.seedCount);
-    this.chunkCount = 0;
-    this.chunksHeld = false;
+    this.chunkSlots.clear();
     this.uploadInitialState();
   }
 
@@ -1090,8 +1094,10 @@ export class GpuMpm implements GpuMpmSim {
     q.writeBuffer(this.bufMat, 4 * MAT_FLOATS * base, mat);
     q.writeBuffer(this.bufLat, 28 * base, lat);
     // held, to feed in from the bottom (chunk.wgsl), unless the feed is off, an operator move is under way
-    // or the chunk table is full: then it is let go whole
-    const held = this.params.chunkFeed > 0 && !this.operatorBusy && this.chunkCount < CHUNK_MAX;
+    // or every slot of the chunk table holds a chunk still feeding in: then it is let go whole. It is all
+    // in once it has sunk its own height through its level (and a cell more, for the particles' jitter).
+    const slot = this.params.chunkFeed > 0 && !this.operatorBusy ? this.chunkSlots.take(2 * r + h) : -1;
+    const held = slot >= 0;
     q.writeBuffer(this.bufFlags, 4 * base, new Uint32Array(m).fill(held ? CHUNK_HELD : 0));
     if (held) {
       // its entry: first particle, count, the level it feeds in at (where its bottom was set down), how far
@@ -1099,10 +1105,8 @@ export class GpuMpm implements GpuMpmSim {
       const entry = new Uint32Array(CHUNK_WORDS);
       entry.set([base, m]);
       new Float32Array(entry.buffer).set([cy - r, 0, cx, cz, r], 2);
-      q.writeBuffer(this.bufChunks, 4 * (CHUNK_HEADER + CHUNK_WORDS * this.chunkCount), entry);
-      this.chunkCount++;
-      q.writeBuffer(this.bufChunks, 0, new Uint32Array([this.chunkCount]));
-      this.chunksHeld = true;
+      q.writeBuffer(this.bufChunks, 4 * (CHUNK_HEADER + CHUNK_WORDS * slot), entry);
+      q.writeBuffer(this.bufChunks, 0, new Uint32Array([this.chunkSlots.count]));
     }
     q.writeBuffer(this.bufFold, 16 * base, new Float32Array(4 * m));
     q.writeBuffer(this.bufLamina, 16 * base, lam);

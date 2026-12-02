@@ -66,11 +66,11 @@
       <div class="grid">
         <div class="card">
           <h3>Material points on the GPU</h3>
-          <p>The putty is tens to hundreds of thousands of particles (about 40k to 450k for the default batch, depending on the quality preset) simulated with the Material Point Method in its MLS-MPM form. Each substep the particles scatter mass and momentum to a background grid, the grid applies gravity and the rolls, and the particles read the result back. Every stage is a WebGPU compute shader. A fixed number of substeps runs per frame, so a run is deterministic whatever the frame rate.</p>
+          <p>The putty is tens to hundreds of thousands of particles (about 40k to 220k with the batch each quality preset starts with) simulated with the Material Point Method in its MLS-MPM form. Each substep the particles scatter mass and momentum to a background grid, the grid applies gravity and the rolls, and the particles read the result back. Every stage is a WebGPU compute shader. A fixed number of substeps runs per frame, so a run is deterministic whatever the frame rate.</p>
         </div>
         <div class="card">
           <h3>A putty, not a fluid</h3>
-          <p>Uncured silicone holds its shape under gravity, yields under the nip and does not spring back. The material model is an elastic solid with a small yield band and a short relaxation time, so it keeps a bank on top of the rolls, flows through the gap, and forms a continuous sheet instead of a puddle or a lace.</p>
+          <p>Uncured silicone holds its shape under gravity, yields under the nip and does not spring back. The material model is an elastic solid with a yield stress: below it the putty holds its shape, and above it it flows by a shear-thinning (Herschel-Bulkley) law. So it keeps a bank on top of the rolls, flows through the gap, and forms a continuous sheet instead of a puddle or a lace. A slider sets how stiff the putty is in flow.</p>
         </div>
         <div class="card">
           <h3>Rolls as boundary conditions</h3>
@@ -78,7 +78,7 @@
         </div>
         <div class="card">
           <h3>Pigment in Mixbox space</h3>
-          <p>Every particle carries a Mixbox latent, a small vector describing the pigments it holds, plus a pigment load. The base is clear, so a tap drops a chunk of concentrated masterbatch. Mixing is driven by the local shear rate: colours stay crisp in the resting bank and blend in the nip. Because it happens in pigment space, blue and yellow make green, not grey.</p>
+          <p>Every particle carries a Mixbox latent, a small vector describing the pigments it holds, plus a pigment load. The base is clear, so a tap drops a chunk of concentrated masterbatch. Mixing follows the flow: shear thins the pigment's laminae, and once they are thinner than the spacing of the particles, neighbouring particles exchange pigment. Colours stay crisp in the resting bank and blend where the putty is sheared. Fresh pigment is also in agglomerates, which tint weakly and show as specks until shear stress has broken them down. Because the mixing happens in pigment space, blue and yellow make green, not grey.</p>
         </div>
         <div class="card">
           <h3>The operator's moves</h3>
@@ -93,19 +93,19 @@
       <h2>Numbers that give it scale</h2>
       <table>
         <tr><th>Thing</th><th>Value</th></tr>
-        <tr><td>One simulation unit</td><td>about 0.2 m, so the rolls are roughly 64 mm across and 300 mm long</td></tr>
-        <tr><td>Default batch</td><td>about 1.2 L of putty (the drawer offers 0.5&times; to 3&times;)</td></tr>
+        <tr><td>One simulation unit</td><td>about 0.2 m, so the rolls are roughly 128 mm across (64 mm in radius) and 300 mm long</td></tr>
+        <tr><td>Batch</td><td>a 1&times; batch is about 1.2 L of putty. Each preset starts with its own: 1&times; at low, 0.65&times; at medium, 0.5&times; (about 0.6 L) at high and ultra. The drawer offers 0.5&times; to 3&times;</td></tr>
         <tr><td>Grid</td><td>49 to 109 nodes across, 73 to 163 tall, 65 to 145 deep, rebuilt every substep</td></tr>
-        <tr><td>Sim speed</td><td>about 0.8&times; real time at 60 fps on the default preset; the HUD shows the actual ratio</td></tr>
+        <tr><td>Sim speed</td><td>about 0.8&times; real time at 60 fps on every preset; the HUD shows the actual ratio</td></tr>
         <tr><td>Pigment drop spots</td><td>6 fixed positions along the roll; the strip in the bottom bar picks which</td></tr>
       </table>
 
       <h2>Using it</h2>
       <ul>
-        <li><strong>Tap a colour</strong> to set a chunk of pigmented putty down on the bank. The strip of dots picks where along the roll it lands, the three dollops pick how big it is, and chunks stack on whatever is already there.</li>
+        <li><strong>Tap a colour</strong> to set a chunk of pigmented putty down on the bank. The strip of dots picks where along the roll it lands, the three dollops pick how big it is, and chunks stack on whatever is already there. A chunk is dropped whole unless the drawer's chunk feed slider is on; then it is held and feeds in from the bottom over the time the slider sets.</li>
         <li><strong>Stamp picture</strong> presses an image file onto the bank before milling (or drop one on the mill), and <code>?stamp=Hello&amp;ink=red</code> stamps a line of text at the start; the rolls pull the picture in and streak it.</li>
         <li><strong>Cut &amp; fold</strong> (C) cuts the sheet across at the crown, lifts the cut edge and flops it back onto the front roll for the rolls to pull the fold in, one to three passes a press, alternating ends. <strong>Cut &amp; roll</strong> (F) rolls the sheet up and feeds it back in end-first. A few of either and stripes become a blend.</li>
-        <li><strong>The drawer</strong> (P) has roll speed, speed ratio, nip gap, dispersion, gravity, batch size and quality preset, plus live stats.</li>
+        <li><strong>The drawer</strong> (P) has sliders for roll speed, speed ratio, nip gap, side guides, putty stiffness, dispersion, gravity, back-roll friction, log feed, cut &amp; fold passes, colour streaks and chunk feed, then the quality preset, render resolution and batch size, plus live stats and a button that copies a link to the current setup.</li>
         <li><strong>Drag</strong> to orbit, wheel or pinch to zoom, double-tap for the front view. Space pauses, R resets.</li>
       </ul>
 

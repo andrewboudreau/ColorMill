@@ -22,6 +22,7 @@ import type {
   GpuMpmSim, GpuMpmSimOptions, Latent, ParticleSnapshot, RenderVolumes, SimStats, StampImage, StampPlacement
 } from './types';
 import { STAMP_FLOATS_PER_PIXEL, STAMP_MAX_PIXELS, stampDepth } from '../stamp';
+import { STORAGE_BUFFERS_NEEDED } from '../gpu/device';
 import { CHUNK_HEADER, CHUNK_MAX, CHUNK_WORDS, ChunkSlots, chunkFeedSpeed } from './chunks';
 import commonSrc from './shaders/common.wgsl?raw';
 import clearSrc from './shaders/clear.wgsl?raw';
@@ -543,6 +544,12 @@ export class GpuMpm implements GpuMpmSim {
         bindings.push({ binding, resource: r.view });
       }
     });
+    // more than the device was checked for (src/gpu/device.ts) would fail on some adapters only, and
+    // without a word to the user: fail here, on every adapter, instead
+    const storageBuffers = resources.filter((r) => r.kind === 'storage').length;
+    if (storageBuffers > STORAGE_BUFFERS_NEEDED) {
+      throw new Error(`kernel ${name} binds ${storageBuffers} storage buffers; STORAGE_BUFFERS_NEEDED (src/gpu/device.ts) is ${STORAGE_BUFFERS_NEEDED}`);
+    }
     const bgl = device.createBindGroupLayout({ label: `${name}-bgl`, entries });
     const pipeline = device.createComputePipeline({
       label: name,

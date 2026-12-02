@@ -21,6 +21,13 @@ export interface GpuContext {
   readonly canvasFormat: GPUTextureFormat;
 }
 
+/**
+ * Storage buffers the solver's largest kernel binds in one stage (disperse.wgsl). WebGPU guarantees 8;
+ * the device is asked for all the adapter has, and an adapter with fewer than this cannot run the
+ * solver. GpuMpmSim refuses to build a kernel that binds more, so this cannot fall behind the kernels.
+ */
+export const STORAGE_BUFFERS_NEEDED = 10;
+
 export class WebGpuUnavailableError extends Error {
   constructor(message: string) {
     super(message);
@@ -48,6 +55,12 @@ export async function createGpuContext(): Promise<GpuContext> {
   if (adapter.features.has('timestamp-query')) wanted.push('timestamp-query');
 
   const lim = adapter.limits;
+  if (lim.maxStorageBuffersPerShaderStage < STORAGE_BUFFERS_NEEDED) {
+    throw new WebGpuUnavailableError(
+      `This GPU allows ${lim.maxStorageBuffersPerShaderStage} storage buffers in a compute shader; ` +
+        `the simulator needs ${STORAGE_BUFFERS_NEEDED}.`
+    );
+  }
   const device = await adapter.requestDevice({
     requiredFeatures: wanted,
     requiredLimits: {

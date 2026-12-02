@@ -598,5 +598,36 @@ export default async function run() {
       // stay sane while it runs and the particle count must include the pigment chunk
       assert(!end.error && a3.bad === 0 && a3.outside === 0 && a3.inRoller === 0 && a3.n === chunk.count, 'state sane during the operator move (count includes the pigment chunk)');
     }
+
+    // --- the chunk table: a chunk that is all in gives its slot to the next (the table holds 32, and a
+    // session drops far more than that). Fed fast: a chunk 0.24 across sinks at 0.4 units / s ---------------
+    const slots = await page.evaluate(async (red) => {
+      const sim = window.__solver.sim;
+      if (sim.operatorBusy) return { skipped: true };
+      const held = async (from) => { const s = await window.__solver.snapshot(); let n = 0; for (let p = from; p < s.count; p++) if ((s.flags[p] & 5) === 5) n++; return n; };
+      sim.params.chunkFeed = 0.5;
+      const n1 = window.__solver.stats().particleCount;
+      const added1 = await sim.addPigmentChunk(1.1, 0.75, 0.12, red);
+      await window.__solver.stepFrames(2);
+      const h1 = await held(n1), used1 = sim.chunkSlots.count;
+      await window.__solver.stepFrames(70);
+      const h2 = await held(n1), any2 = sim.chunkSlots.any;
+      const n2 = window.__solver.stats().particleCount;
+      const added2 = await sim.addPigmentChunk(1.1, 0.75, 0.12, red);
+      await window.__solver.stepFrames(2);
+      const h3 = await held(n2), used3 = sim.chunkSlots.count;
+      sim.params.chunkFeed = 0;
+      await window.__solver.stepFrames(1);
+      return { added1, h1, used1, h2, any2, added2, h3, used3, h4: await held(0), any4: sim.chunkSlots.any, error: window.__solver.error };
+    }, RED);
+    if (slots.skipped) console.log('  chunk table: skipped (an operator move is under way)');
+    else {
+      console.log(`  chunk table: ${slots.h1} of ${slots.added1} held, ${slots.h2} after 72 frames; the next chunk: ${slots.h3} of ${slots.added2} held in slot ${slots.used3 - 1}`);
+      assert(!slots.error, 'no WebGPU errors while chunks feed in: ' + slots.error);
+      assert(slots.h1 > 0.8 * slots.added1 && slots.used1 === 1, `a chunk is held in the first slot (${slots.h1} of ${slots.added1}, ${slots.used1} slot(s) in use)`);
+      assert(slots.h2 === 0 && !slots.any2, `once it is all in nothing is held and its slot is free (${slots.h2} held, in use ${slots.any2})`);
+      assert(slots.h3 > 0.8 * slots.added2 && slots.used3 === 1, `the next chunk is held in the same slot (${slots.h3} of ${slots.added2}, ${slots.used3} slot(s) in use)`);
+      assert(slots.h4 === 0 && !slots.any4, `switching the feed off lets every chunk go and frees the table (${slots.h4} held, in use ${slots.any4})`);
+    }
   }, { mode: 'dev' }); // harness pages are dev-only, not part of the production build
 }

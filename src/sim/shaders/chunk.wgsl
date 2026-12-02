@@ -22,9 +22,10 @@
 @group(0) @binding(1) var<storage, read_write> pos : array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read_write> vel : array<vec4<f32>>;
 @group(0) @binding(3) var<storage, read_write> flags : array<u32>;
-// the chunk table: [0] = how many chunks; then 8 words a chunk from word 4: first particle,
-// particle count, and as float bits the level it feeds in at (y), how far settle_ lowered it this
-// frame, its footprint's centre x and z and its radius
+// the chunk table: [0] = how many slots to look through; then 8 words a slot from word 4: first
+// particle, particle count (0 = the slot is free: its chunk is all in, src/sim/chunks.ts), and as
+// float bits the level it feeds in at (y), how far settle_ lowered it this frame, its footprint's
+// centre x and z and its radius
 @group(0) @binding(4) var<storage, read_write> chunks : array<u32>;
 @group(0) @binding(5) var<storage, read> gvel : array<vec4<f32>>;   // xyz velocity, w the node's mass (grid.wgsl)
 

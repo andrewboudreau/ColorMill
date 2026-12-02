@@ -6,13 +6,13 @@ the front roll, and is cut off, rolled into a log and fed back in end-first.
 Drop pigment on the bank and watch it streak, fold and disperse through the
 batch, mixed the way real pigments mix: blue and yellow make green, not grey.
 
-![Red, blue and yellow pigment chunks set down on the bank a few seconds ago are being drawn into the nip and wrapped around the front roll as a sheet](docs/screenshots/hero.png)
+![Red, blue and yellow pigment chunks set down on the bank of clear putty two seconds ago have been drawn through the nip and come round the front roll as three bands in the sheet](docs/screenshots/hero.png)
 
-Everything runs on the GPU through **WebGPU compute**: the putty is hundreds
-of thousands of material points (MLS-MPM), the pigment lives in Mixbox latent
-space, and the picture is a ray-marched glossy surface. A v1 CPU proof of
-concept (C / raylib / Emscripten) is kept as a legacy build for browsers
-without WebGPU.
+Everything runs on the GPU through **WebGPU compute**: the putty is tens to
+hundreds of thousands of material points (MLS-MPM), the pigment lives in
+Mixbox latent space, and the picture is a ray-marched glossy surface. A v1
+CPU proof of concept (C / raylib / Emscripten) is kept as a legacy build for
+browsers without WebGPU.
 
 **Live:** <https://andrewboudreau.github.io/ColorMill/> ·
 **How it works:** <https://andrewboudreau.github.io/ColorMill/overview.html> ·
@@ -42,25 +42,28 @@ without WebGPU.
   few rounds turn stripes into a blend.
 - **Pigment.** The base is clear silicone. A tap sets a chunk of concentrated
   masterbatch down on the bank at one of six drop spots along the roll, in one
-  of three sizes, and chunks stack if you tap the same spot again. A chunk is
-  not swallowed whole: it sits on the bank and feeds in from the bottom over
-  a few revolutions, so its colour is laid around the whole roll. Or stamp
+  of three sizes, and chunks stack if you tap the same spot again. By default
+  a chunk is let go whole and the rolls take it in as one lump. With the
+  **Chunk feed** slider above 0 it is held on the bank instead and feeds in
+  from the bottom over that many seconds, so its colour is laid around the
+  whole roll. Or stamp
   a picture on the bank before milling: an image file, or a line of text
   from the link (`?stamp=Hello&ink=naphtholRed`), pressed onto the putty's
   surface for the rolls to pull in and streak.
-  **Colour streaks**: each pigment particle is drawn as a line along the flow
-  whose length grows with the shear it has been through and never shrinks,
-  and particles carry unequal ink, so colour smears into threads along the
-  roll instead of speckle.
+  **Colour streaks**: each pigment particle is drawn as a line lying in its
+  pigment's laminae, across the roll axis, and the line is as long as the
+  flow has thinned those laminae (up to the slider's cap). Particles carry
+  unequal ink, so colour smears into threads around the roll instead of
+  speckle.
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/cut-and-roll.png" alt="Cut & roll in progress: everything that was on the mill stands over the nip as a log with a spiral cross-section of red, blue, yellow and clear, being fed down end-first"></td>
-    <td><img src="docs/screenshots/after-one-fold.png" alt="After one cut & roll pass the three colours have been folded across the width of the mill and are blending into oranges and greens on the front roll"></td>
-    <td><img src="docs/screenshots/after-two-folds.png" alt="After two passes the sheet is a mottled orange with green and blue streaks, most of the way to a uniform blend"></td>
+    <td><img src="docs/screenshots/cut-and-roll.png" alt="Cut & roll in progress: everything that was on the mill has been wound into a roll, folded in half and stood on the nip for the rolls to pull in; blue from the middle of the batch is at the fold, red and yellow at the two ends"></td>
+    <td><img src="docs/screenshots/after-one-fold.png" alt="After one cut & roll pass the three colours have been folded across the width of the mill: a yellow band edged with green beside red streaked with blue on the front roll"></td>
+    <td><img src="docs/screenshots/after-two-folds.png" alt="After two passes the colours have crossed again: red and blue streaked into violet on one side, yellow turning green and flecked with red on the other, still well short of a uniform blend"></td>
   </tr>
   <tr>
-    <td align="center"><sub>Cut &amp; roll: the log stands over the nip</sub></td>
+    <td align="center"><sub>Cut &amp; roll: the doubled roll stands on the nip</sub></td>
     <td align="center"><sub>After one pass</sub></td>
     <td align="center"><sub>After two passes</sub></td>
   </tr>
@@ -71,7 +74,9 @@ without WebGPU.
 The material is simulated with the **Material Point Method** (MLS-MPM, Hu et
 al. 2018) with quadratic B-spline transfers and APIC affine velocities.
 Particles carry position, velocity, an affine velocity matrix, an elastic
-deformation gradient, a 7-float Mixbox pigment latent and a pigment load. A
+deformation gradient, a 7-float Mixbox pigment latent, a pigment load, and
+how thin that pigment's laminae are and how much of it is still in
+agglomerates. A
 background grid (49×73×65 to 109×163×145 nodes, depending on the preset,
 taller than it is wide to leave room for the log and deeper than the mill to
 leave room in front for the operator's hands) is scratch space rebuilt every
@@ -90,22 +95,34 @@ shear-thinning fluid under sustained shear instead of locking into a shear
 band. The volume the pressure is computed from is tied to the density the grid
 measures, which keeps the nip from passing much more than the gap holds. The
 bank slumps into a rolling bank, yields and flows under the nip's
-shear, and does not spring back.
+shear, and does not spring back. The **Putty stiffness** slider multiplies
+the yield stress and the flow law's consistency (0.5× to 2×, default 1.25×)
+and leaves the elastic moduli alone.
 
 The mill itself is a set of grid boundary conditions. The **front roll** is
 sticky within a thin band of its surface, so the sheet is carried around with
 it. The **back roll** is a separating Coulomb-friction contact that turns
 faster by the friction ratio (1.0–1.6), so the nip shears as well as squeezes.
-The domain's end walls are the guide cheeks and the floor is the tray.
+Two side guides confine the bank along the roll: by default they stand at
+the roll ends, where they are the domain's end walls, and the **Side guides**
+slider slides them together. The floor is the tray.
 
-Pigment is a **Mixbox latent** per particle (three Kubelka–Munk pigment
-weights and a residual), so transport and blending are plain weighted
-averages and blue and yellow fold into green. Mixing is driven by the local
-shear rate: once per frame each particle relaxes toward the latent of its
-neighbourhood in proportion to how hard it is being sheared, so colours stay
-crisp in the resting bank and blend in the nip. The clear base carries no
-pigment at all; a chunk's load spreads out as it is milled and the colour
-gets deeper where the load is higher.
+Pigment is a **Mixbox latent** per particle (four Kubelka–Munk pigment
+weights and an RGB residual), so transport and blending are plain weighted
+averages and blue and yellow fold into green. Mixing follows the deformation,
+not a diffusion rate. Each particle carries the direction and thickness of
+its pigment's laminae, and the flow thins them. Once they are thinner than
+the particle spacing, neighbouring particles exchange pigment, once per
+frame and without changing the total, by a share set by how far the laminae
+have thinned (the **Dispersion** slider is the exponent of that rule; 0
+turns the exchange off). So colours stay crisp in the resting bank and blend
+where the material is sheared. The pigment of a fresh chunk is also in
+agglomerates: it tints at about an eighth of its strength and shows as
+specks until shear stress above the agglomerates' cohesive strength has
+eroded them. That stress comes from the putty's flow law, so the friction
+ratio's shear in the nip and a stiffer putty both raise it.
+The clear base carries no pigment at all; a chunk's load spreads out as it
+is milled and the colour gets deeper where the load is higher.
 
 **Cut & fold** cuts the sheet across at the crown of the front roll and
 takes the cut edge in hand: a band of sheet three cells deep, the full
@@ -176,14 +193,15 @@ lays the same three bands on the bank.
 | --- | --- |
 | Drop-slot strip (bottom bar) | Pick which of the 6 spots along the roll the next tap lands on (also `[` / `]`, or `?slot=3`) |
 | Chunk-size dots (bottom bar) | Small, medium or large chunk for the next tap (also `-` / `=`, or `?chunk=s`, `m`, `l`) |
-| Tap a swatch (bottom bar) | Set a chunk of that pigment down on the bank at the chosen spot (chunks stack). It feeds in from the bottom over a few seconds |
-| **Chunk feed** slider | Off by default: a chunk is dropped whole. Above 0 it is held and fed in, over that many seconds for a medium chunk (bigger chunks take longer in proportion), e.g. `?chunkFeed=6` |
+| Tap a swatch (bottom bar) | Set a chunk of that pigment down on the bank at the chosen spot (chunks stack). It is let go whole unless **Chunk feed** is on |
+| **Chunk feed** slider | Off by default (0): a chunk is dropped whole. Above 0 (up to 15) it is held and fed in from the bottom, over that many seconds for a medium chunk (bigger chunks take longer in proportion), e.g. `?chunkFeed=6`. Cut & fold and cut & roll let go of every held chunk |
 | Colour picker swatch | Inject a custom colour (converted to a Mixbox latent at runtime) |
 | **Stamp picture** | Press an image file onto the bank's surface (or drop an image on the mill); `?stamp=Hello&ink=red` stamps a line of text at the start |
 | **Cut & fold** / `C` | Cut the sheet across at the crown, lift the cut edge and flop it back onto the front roll; the sheet follows and the rolls pull the fold in. One to three passes a press ("Cut & fold passes" in the drawer; ends alternate) |
-| **Side guides** slider | How wide a strip of the rolls the putty may occupy: two clear plates, symmetric about the middle, slide together (`?guideWidth=0.6`; default 1, the plates at the roll ends). Narrowed on a running mill the plates plough the bank inward; a new batch (Reset) is seeded between them |
+| **Side guides** slider | How wide a strip of the rolls the putty may occupy: two clear plates, symmetric about the middle, slide together (`?guideWidth=0.6`; 0.4 to 1, default 1, the plates at the roll ends). Narrowed on a running mill the plates plough the bank inward; a new batch (Reset) is seeded between them |
+| **Putty stiffness** slider | How strong the putty is in flow: a multiplier on its yield stress and flow-law consistency, not on its elastic moduli (`?stiffness=1.5`; 0.5× to 2×, default 1.25×). A stiffer putty also loads pigment agglomerates harder, so they disperse sooner |
 | **Cut & roll** / `F` | Cut everything off, roll it into a log, fold the roll in half and drop it back on the nip (or lower it in: **Log feed** slider). **Long roll** (drawer checkbox, `?roll=long`) skips the fold and stands the full-length roll up as one, leaning further to fit |
-| **Colour streaks** slider | Longest line a pigment particle is drawn as, in particle spacings (`?streak=0` turns it off; default 12). A picture setting only: the physics is unchanged |
+| **Colour streaks** slider | Longest line a pigment particle is drawn as, in particle spacings (`?streak=0` turns it off; 0 to 12, default 12). A picture setting only: the physics is unchanged |
 | **Clear pigment** | Reset every particle to clear silicone |
 | **Reset** / `R` | Re-seed the bank |
 | **Pause** / `Space` | Pause / resume |
@@ -192,14 +210,48 @@ lays the same three bands on the bank.
 | `[` / `]` | Move the pigment drop slot left / right |
 | `-` / `=` | Smaller / larger pigment chunks |
 | Drag / wheel / pinch | Orbit / zoom the camera; double-tap resets to the front view |
-| Right drawer (`P`) | Roller speed (rpm), friction ratio, nip gap, dispersion, gravity, back-roll friction, batch size, quality, auto-orbit, stats |
-| `?drops=hansaYellow@3.m,phthaloBlue@5.l` | Start with those pigment chunks already dropped (pigment@slot.size; size s, m or l; a custom colour as six hex digits) |
-| `?gap=0.06&omega=2&preset=high&batch=1.5` | Start with mill settings changed: any drawer slider by its name (`omega`, `frictionRatio`, `gap`, `dispersion`, `gravity`, `backFriction`, `logFeed`, `foldPasses`, `streak`, `chunkFeed`, `guideWidth`), the quality preset and the batch size. Values are snapped to the slider's step and capped at its range. The drawer's **Copy start link** writes the session's drops plus every setting that differs from its default, so a whole setup restarts from one URL |
-| `?colour=48` | Experiment: the colour raster's finest resolution in cells per unit (16 to 160; `?colour=32` at low is the solver grid, the look before the colour raster) |
-| `?scale=0.75` | Render at 75% resolution in each dimension. The drawer's **Render resolution** slider adjusts this from 50% to 100% without rebuilding the bank; the start link preserves it |
-| `?render=surface` | Colour mode: `depth` (default) blends a few cells into the material by mean pigment load, which gives the soft tie-dye look; `surface` draws the top-most material only, so a pigment skin reads as pigment and clear over buried pigment reads as clear, and draws pigment by coverage (how much of a fine cell's mass is pigment-carrying), so a thin lamina keeps a sharp edge instead of tinting its whole cell. The drawer's **Surface colour** toggle switches it live |
+| Right drawer (`P`) | Sliders: roller speed (rpm), friction ratio, nip gap, side guides, putty stiffness, dispersion, gravity, back-roll friction, log feed, cut & fold passes, colour streaks, chunk feed. Checkboxes: **Experimental: lift the slider caps**, **Long roll**, auto-orbit, **Surface colour**. Also the quality preset, **Render resolution**, batch size, live stats and **Copy start link** |
+
+### URL parameters
+
+Every setting can be given in the link, so a whole setup restarts from one
+URL. They are read once, when the page loads. The drawer's **Copy start link**
+writes the session's drops, the stamped text, the long roll, experimental
+mode, every slider that differs from its default, and the preset, batch, nip
+gap and render resolution when they were chosen on purpose. The mixer page
+reads the slider names, `preset`, `batch` and `experimental` as well, and its
+**Open in the mill** link passes the sliders, preset and batch on.
+
+| Parameter | Effect |
+| --- | --- |
+| `?drops=hansaYellow@3.m,phthaloBlue@5.l` | Start with those pigment chunks already dropped (pigment@slot.size; slot 1 to 6; size s, m or l; a custom colour as six hex digits; at most 24 chunks) |
+| `?gap=0.06&omega=2` | Start with mill settings changed: any drawer slider by its name (`omega`, `frictionRatio`, `gap`, `guideWidth`, `stiffness`, `dispersion`, `gravity`, `backFriction`, `logFeed`, `foldPasses`, `streak`, `chunkFeed`). Values are snapped to the slider's step and capped at its range |
+| `?preset=high` | Quality preset: `low`, `medium`, `high` or `ultra`. A preset chosen this way is not lowered automatically |
+| `?batch=1.5` | Batch size, 0.25 to 4 (default: the preset's own) |
+| `?slot=3` | The drop spot the next tap lands on, 1 to 6 (default 3) |
+| `?chunk=s` | Chunk size for the next tap: `s`, `m` or `l` (default `m`) |
+| `?stamp=Hello&ink=red` | Stamp a line of text (up to 40 characters) on the bank at the start. `ink` is a pigment name or six hex digits; black without it |
 | `?roll=long` | Cut & roll keeps the roll long: no fold in half, the full-length roll stands up as one at a steeper lean and goes in end-first (the drawer's **Long roll** checkbox; the start link carries it) |
-| `?experimental=1&omega=50` | Experimental mode: the caps come off. URL values are accepted as written (floored at each slider's minimum), the sliders stretch to 4× their normal top, and the drawer / mixer toggle **Experimental: lift the slider caps** does the same. The solver is not guaranteed stable up there |
+| `?scale=0.75` | Render at 75% resolution in each dimension (0.5 to 1). The drawer's **Render resolution** slider adjusts this from 50% to 100% without rebuilding the bank; the start link preserves it |
+| `?render=surface` | Colour mode: `depth` (default) blends a few cells into the material by mean pigment load, which gives the soft tie-dye look; `surface` draws the top-most material only, so a pigment skin reads as pigment and clear over buried pigment reads as clear, and draws pigment by coverage (how much of a fine cell's mass is pigment-carrying), so a thin lamina keeps a sharp edge instead of tinting its whole cell. The drawer's **Surface colour** toggle switches it live |
+| `?paused=1` | Start paused |
+| `?orbit=1` | Start with the camera's auto-orbit on |
+| `?experimental=1&omega=50` | Experimental mode (`?x=1` is the same): the caps come off. URL values are accepted as written (floored at each slider's minimum), the sliders stretch to 4× their normal top, and the drawer / mixer toggle **Experimental: lift the slider caps** does the same. The side guides stay capped at 1, the length of the rolls. The solver is not guaranteed stable up there |
+| `?colour=48` | Experiment: the colour raster's finest resolution in cells per unit (16 to 160; `?colour=32` at low is the solver grid, the look before the colour raster) |
+
+Developer and diagnostic parameters. These exist for tests, measurements and
+debugging the renderer, not for ordinary use. They are not written into start
+links and nothing checks that the solver stays stable with them.
+
+| Parameter | Effect |
+| --- | --- |
+| `?offscreen=1` | Draw into an offscreen target instead of presenting to the canvas. Automated browsers get this without asking; the tests read the picture back through the debug API |
+| `?tack=2.5` | Thickness of the front roll's sticky band in cells (default: the nip gap plus one cell) |
+| `?E=30`, `?nu=`, `?yieldStress=`, `?consistency=`, `?flowIndex=`, `?densityTolerance=`, `?volumeMin=`, `?volumeMax=` | Override a material constant (defaults 22, 0.47, 0.58, 0.45, 0.35, 0.1, 0.7 and 1.4: `DEFAULT_MATERIAL` in [`src/config/mill.ts`](src/config/mill.ts)) |
+| `?cohesiveStress=`, `?erosionRate=`, `?ruptureStress=`, `?ruptureRate=` | Override the pigment agglomerate kinetics (defaults 2.19, 1, 0 and 0: `DEFAULT_AGGLOMERATE`). `cohesiveStress=0` switches them off, and so does `erosionRate=0` while `ruptureStress` is 0 |
+| `?iso=0.3` | Density threshold the putty's surface is drawn at, between 0.05 and 1 (default 0.26) |
+| `?debug=normal`, `?debug=firm` | Draw the putty's surface normal, or how firm that normal is, as a colour |
+| `?reach=1.5` | Reach of the surface normal's filter in texels, 0 to 3 |
 
 ## Quality presets
 
@@ -222,28 +274,35 @@ dither between, so a chunk sheared into laminae thinner than a cell reads as
 marbling with sharp edges rather than a tinted wash.
 
 
-| Preset | Cells / unit | Grid (cells) | Nip gap | Colour raster | Particles at 1× batch | Substep `dt` | Substeps / frame | Target |
+| Preset | Cells / unit | Grid (nodes) | Nip gap | Colour raster | Particles at 1× batch | Substep `dt` | Substeps / frame | Target |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | low | 32 | 49 × 73 × 65 | 0.04 | 64 / unit, box 97 × 145 × 129 (the whole domain) | 39k | 1.6e-3 | 8 | integrated / mobile GPU |
 | medium | 48 | 73 × 109 × 97 | 0.028 | 96 / unit, box 145 × 165 × 147 | 133k | 1.1e-3 | 12 | laptop GPU |
 | high (default) | 64 | 97 × 145 × 129 | 0.02 | 128 / unit, box 193 × 165 × 147 | 315k | 8e-4 | 16 | desktop GPU |
 | ultra | 72 | 109 × 163 × 145 | 0.02 | 144 / unit, box 217 × 155 × 138 | 448k | 7.1e-4 | 18 | discrete GPU |
 
-The **nip gap** starts at about 1.3 cells of the preset's grid, the thinnest
+The **nip gap** starts at about 1.3 cells of the preset's grid (1.4 at
+ultra, which keeps high's 0.02), the thinnest
 sheet the grid carries, so a finer preset has a narrower nip: a thinner sheet
 that forms sooner and spreads a chunk's pigment over more of the roll. It
 follows the preset until you set it (slider, `←` / `→`, or `?gap=`).
 
 A 1× batch is about 1.2 L of putty. Each preset starts with its own batch (1×
-at low, 0.65× at medium, 0.5× at high and ultra) until you choose one: the
+at low, 0.65× at medium, 0.5× at high and ultra: about 39k, 86k, 157k and
+224k particles) until you choose one: the
 batch-size control (0.5×–3×, or `?batch=1.5`, accepted from 0.25 to 4) rebuilds
 the bank with more or less material and scales the particle count with it. A
 start link carries the batch only when it was chosen. The HUD reports the material on the mill in litres and
-kg, so conservation is visible.
+kg, so conservation is visible. The particle counts here and in the drawer's
+menus are the batch volume divided by a particle's; the seeded bank holds up
+to a tenth fewer, because no particle is placed inside a roll or in the nip's
+throat, and half as many again are held in reserve for pigment chunks.
 
-The app picks `medium` on non-discrete adapters (`low` on mobile user agents)
-and `high` otherwise; override with the quality select or `?preset=low` in the
-URL. When frames stay above 45 ms and no preset was chosen explicitly, it
+The app picks `low` on software adapters and mobile user agents, `medium` on
+adapters that look integrated, and `high` otherwise; override with the
+quality select or `?preset=low` in the
+URL. When frames stay above 45 ms for three seconds and no preset was chosen
+explicitly, it
 first lowers render resolution toward 50%, then steps the simulation preset
 down if necessary. A manually chosen render resolution is preserved. Paused
 views redraw only when the material, camera, lighting, size or display settings
@@ -262,12 +321,17 @@ npm run preview      # serve dist/
 npm run test:e2e     # Playwright e2e in headless Chromium + SwiftShader WebGPU
 ```
 
-The end-to-end tests (`tests/e2e/*.spec.mjs`) drive the real app through the
+The end-to-end tests (`tests/e2e/*.spec.mjs`; `npm run test:e2e` is
+`node --experimental-strip-types tests/e2e/run.mjs`) run in headless Chromium.
+The `app`, `performance` and `pigment` specs drive the real app through the
 debug hooks it exposes on `window.__colormill` (`DebugApi` in
-[`src/sim/types.ts`](src/sim/types.ts)): they run the `low` preset for a few
-dozen frames, read the particle state back and check for NaNs, escapes from
-the domain and particles inside the rollers, inject two pigments, and save a
-screenshot to `tests/e2e/out/app.png`. They need a Chromium — run
+[`src/sim/types.ts`](src/sim/types.ts)); the `solver` and `render` specs use
+the dev pages under `harness/`, which run the solver or the renderer alone;
+`mixer` tests the mixer page and `webgpu` checks that the browser has a
+device. The app spec runs the `low` preset for a few
+dozen frames, reads the particle state back and checks for NaNs, escapes from
+the domain and particles inside the rollers, taps two pigments, and saves a
+screenshot to `tests/e2e/out/app.png`. The specs need a Chromium — run
 `npx playwright install --with-deps chromium` once, or point
 `COLORMILL_CHROMIUM` at one. `E2E_MODE=preview npm run test:e2e` tests the
 production bundle instead of the dev server (this is what CI does).
@@ -276,7 +340,8 @@ production bundle instead of the dev server (this is what CI does).
 and `E2E_SOLVER_FOLD=1` makes the solver spec exercise cut & roll too.
 
 The screenshots in this README were rendered the same way, headless through
-the debug API at the `low` preset.
+the debug API at the `low` preset: large chunks of naphthol red, cobalt blue
+and Hansa yellow at drop spots 1, 3 and 5, then two cut & roll passes.
 
 Native C:
 
@@ -302,6 +367,7 @@ dist/
   pigment.html               Mixbox WebGL demo
   vendor/mixbox/             mixbox.js + mixbox.glsl (see license below)
   legacy/                    (Pages only) the v1 C/raylib/wasm build
+  preview/cut/               (Pages only) a build of the preview/cut branch
 ```
 
 `web/` is the source of truth for the docs pages (`web/shell.html` is the
@@ -313,15 +379,17 @@ too.
 
 - **CI** (`.github/workflows/ci.yml`, PRs and pushes to `main`): a `web` job
   (type-check, unit tests, build), three `e2e` shards side by side (`app`,
-  `solver`, and `render` + `mixer` + `webgpu`; the two slow specs no longer
+  `solver`, and `quick`: `render` + `mixer` + `webgpu` + `performance` +
+  `pigment`; the two slow specs no longer
   queue behind each other, and the app spec draws only the last of the
   frames it steps, since the software ray march was most of its time), a
   `native` job (the v1 CPU
   solver still compiles; `make ref` builds the reference solver) and a
   `legacy-web` job (the Emscripten build).
-- **Pages** (`.github/workflows/pages.yml`, pushes to `main`): builds the v2
-  app into `dist/`, then the legacy v1 app into `dist/legacy/`, and deploys
-  `dist/` to GitHub Pages.
+- **Pages** (`.github/workflows/pages.yml`, pushes to `main` or
+  `preview/cut`, or run by hand): builds the v2 app from `main` into `dist/`,
+  the `preview/cut` branch into `dist/preview/cut/`, then the legacy v1 app
+  into `dist/legacy/`, and deploys `dist/` to GitHub Pages.
 
 ## Browser support
 
@@ -340,19 +408,29 @@ resolution.
 ## Layout
 
 ```
-index.html, src/main.ts        v2 app entry and frame loop
+index.html, src/main.ts        v2 app entry: wires the solver and the renderer into src/app.ts
+src/app.ts                     UI glue, URL parameters, frame loop, the window.__colormill debug API
 mixer.html, src/mixer/         the colour mixer page (pure mixing logic in mixer.ts, tested)
 src/config/mill.ts             geometry, presets, material constants (pure, tested)
-src/sim/                       GpuMpmSim + WGSL compute shaders; types.ts is the shared contract
+src/config/link.ts             start links: the settings a URL carries (pure, tested)
+src/drops.ts, src/stamp.ts     ?drops= lists and stamped pictures (pure, tested)
+src/gpu/                       WebGPU adapter and device set-up
+src/sim/                       GpuMpmSim (mpm.ts) + WGSL compute shaders; types.ts is the shared
+                               contract; pure TypeScript helpers and mirrors of the models (tested)
 src/render/                    ray-march renderer, camera, mixbox.wgsl
 src/color/                     pigment palette latents, latentToRgb
-src/ui/, src/styles.css        panel, HUD, palette
-src/sim/millref.c, tools/      C reference of the v2 physics (make ref)
-src/main.c, src/sim/*.c        v1 CPU app (legacy build)
+src/ui/, src/styles.css        panel, HUD, palette, keyboard, loading / error overlay
+harness/                       dev pages that run the solver or the renderer alone (e2e uses them)
+src/sim/millref.*, tools/millref_main.c
+                               C reference of the v2 physics (make ref)
+src/main.c, src/sim/mpm3d_sim.*, src/sim/mixbox.*
+                               v1 CPU app (legacy build)
+scripts/gen-pigments.mjs       regenerates the palette latents (npm run gen:pigments)
+tools/                         screenshot scripts; tools/perf/ measurement scripts
 tests/*.test.ts                vitest
 tests/e2e/                     Playwright specs (lib.mjs, run.mjs, *.spec.mjs)
 web/                           docs pages + Emscripten shell + vendored Mixbox
-docs/                          design-v2.md, research.md, screenshots/
+docs/                          design-v2.md, research.md, millref-notes.md, screenshots/
 ```
 
 ## License notes

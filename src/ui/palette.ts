@@ -25,12 +25,16 @@ export interface PaletteCallbacks {
   onTogglePause(): void;
 }
 
+/** How long the press animation shows (styles.css cm-pop runs 0.28 s). */
+const FLASH_MS = 300;
+
 export class Palette {
   readonly el: HTMLElement;
   readonly customInput: HTMLInputElement;
   private readonly pauseButton: HTMLButtonElement;
   private readonly stampInput: HTMLInputElement;
   private readonly swatches = new Map<string, HTMLButtonElement>();
+  private readonly flashTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
   private readonly slotButtons: HTMLButtonElement[] = [];
   private readonly sizeButtons: HTMLButtonElement[] = [];
   private slot = 0;
@@ -215,12 +219,16 @@ export class Palette {
     return b;
   }
 
-  /** Short press animation, also used when a keyboard shortcut fires. */
+  /** Short press animation, also used when a keyboard shortcut fires. The class comes off again when the
+      animation is over (on a timer: with reduced motion there is no animation to end), so the element
+      does not stay pressed. */
   flash(el: HTMLElement): void {
     el.classList.remove('is-flash');
     // restart the animation
     void el.offsetWidth;
     el.classList.add('is-flash');
+    clearTimeout(this.flashTimers.get(el));
+    this.flashTimers.set(el, setTimeout(() => el.classList.remove('is-flash'), FLASH_MS));
   }
 
   flashPigment(key: string): void {

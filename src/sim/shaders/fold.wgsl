@@ -376,7 +376,8 @@ fn tables_(@builtin(local_invocation_id) lid : vec3<u32>) {
     }
     tables[c + NS] = 1.0;
   }
-  workgroupBarrier();
+  // the bins above were written to a storage buffer by this workgroup's other invocations
+  storageBarrier();
   if (b == 0u) {
     // each half of the width is its own spiral (the roll is wound full width, then doubled)
     let rc = coreRadius();

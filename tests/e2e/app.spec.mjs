@@ -272,5 +272,14 @@ export default async function run() {
     console.log(`  screenshot ${img.width}x${img.height} -> ${path.relative(ROOT, SCREENSHOT)}; centre rgb ${centre.map((v) => v.toFixed(3)).join(',')} (luma ${cl.toFixed(3)}), left-edge rgb ${edge.map((v) => v.toFixed(3)).join(',')}, mean luma ${luma(whole).toFixed(3)}`);
     assert(cl > 0.08, `centre of the frame is lit, not near-black (luma ${cl.toFixed(3)})`);
     assert(cl > 0.35 || dEdge > 0.08, `centre of the frame is not the background colour (luma ${cl.toFixed(3)}, distance to same-row left edge ${dEdge.toFixed(3)})`);
+
+    // --- 6. a tapped swatch shows its press and then lets go of it ---------------------
+    const swatch = page.locator('.cm-swatch').first();
+    await swatch.click();
+    const pressed = await page.evaluate(() => document.querySelectorAll('.cm-swatch.is-flash').length);
+    await page.waitForTimeout(800);
+    const stuck = await page.evaluate(() => document.querySelectorAll('.is-flash').length);
+    assert(pressed === 1, `a tapped swatch shows the press (${pressed} flashing)`);
+    assert(stuck === 0, `and is released once the animation is over (${stuck} still flashing)`);
   });
 }

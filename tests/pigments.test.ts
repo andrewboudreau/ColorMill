@@ -131,6 +131,10 @@ describe('palette lookups', () => {
     for (const k of ['cadmiumRed', 'cadmiumYellow', 'cobaltBlue', 'cobaltViolet']) expect(PIGMENTS[k].family).toBe('artist');
   });
 
+  it('does not take an inherited Object property for a pigment', () => {
+    for (const name of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf']) expect(findPigment(name)).toBeUndefined();
+  });
+
   it('finds pigments by key, alias, display name and hex', () => {
     expect(findPigment('cobaltBlue')?.key).toBe('cobaltBlue');
     expect(findPigment('blue')?.key).toBe('phthaloBlue');

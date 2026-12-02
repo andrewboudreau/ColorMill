@@ -217,11 +217,10 @@ export const PIGMENT_ALIASES: Readonly<Record<string, string>> = {
  */
 export function findPigment(name: string): Pigment | undefined {
   if (!name) return undefined;
-  const direct = PIGMENTS[name];
-  if (direct) return direct;
+  // own keys only: 'constructor' or '__proto__' (a ?drops= value is whatever the URL says) is no pigment
+  if (Object.hasOwn(PIGMENTS, name)) return PIGMENTS[name];
   const norm = name.toLowerCase().replace(/[\s_-]/g, '');
-  const alias = PIGMENT_ALIASES[norm];
-  if (alias) return PIGMENTS[alias];
+  if (Object.hasOwn(PIGMENT_ALIASES, norm)) return PIGMENTS[PIGMENT_ALIASES[norm]];
   for (const p of Object.values(PIGMENTS)) {
     if (p.key.toLowerCase() === norm || p.name.toLowerCase().replace(/\s/g, '') === norm || p.hex === norm.replace(/^#?/, '#')) {
       return p;

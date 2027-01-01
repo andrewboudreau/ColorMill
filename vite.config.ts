@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 import { defineConfig, type Plugin } from 'vitest/config';
+import { versionPlugin } from './scripts/version-plugin.mjs';
 
 /**
  * Static docs that ship next to the app, sourced from `web/` (the single
@@ -80,7 +81,7 @@ export default defineConfig({
   base: '/ColorMill/',
   // e2e runs set E2E_NO_HMR so concurrent edits cannot reload a page mid-test
   server: process.env.E2E_NO_HMR ? { hmr: false, watch: null } : undefined,
-  plugins: [docsPagesPlugin()],
+  plugins: [docsPagesPlugin(), versionPlugin()],
   build: {
     target: 'es2022',
     rollupOptions: {
